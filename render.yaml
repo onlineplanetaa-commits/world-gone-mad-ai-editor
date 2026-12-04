@@ -6,3 +6,6 @@ services:
     buildCommand: pip install -r requirements-render.txt
     startCommand: gunicorn web_app:app
     healthCheckPath: /health
+    envVars:
+      - key: YOUTUBE_API_KEY
+        sync: false

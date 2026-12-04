@@ -3,6 +3,9 @@ import json
 import os
 import socket
 import time
+import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus, urljoin, urlparse
 
 import requests
@@ -14,12 +17,13 @@ from flask import Flask, render_template_string, request
 app = Flask(__name__)
 
 CATEGORIES = {
-    "UFOs & unexplained": '"UFO" OR "UAP" OR unexplained sighting OR mysterious lights',
-    "Strange events & creatures": '"strange creature" OR mysterious animal OR unexplained event',
-    "Disasters & extreme events": 'major disaster OR extreme weather OR unusual natural phenomenon',
-    "Wars & global events": 'major world events OR conflict OR international crisis',
-    "Science & discoveries": 'scientific discovery OR space discovery OR unusual research',
-    "Mysteries & archaeology": 'archaeological mystery OR unexplained historical discovery',
+    "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "strange lights" OR "mysterious flying object" OR "unexplained aerial sighting")',
+    "Strange events & creatures": '("strange creature" OR cryptid OR "mysterious animal" OR "unusual creature sighting" OR "bizarre real-life event")',
+    "Disasters & extreme events": '(earthquake OR volcanic eruption OR flood OR wildfire OR hurricane OR tornado OR tsunami OR landslide OR "extreme weather" OR "major accident")',
+    "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire)',
+    "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists)',
+    "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins")',
+    "Paranormal": '("paranormal encounter" OR "ghost sighting" OR haunted OR poltergeist OR "unexplained paranormal" OR "paranormal investigation")',
 }
 REGIONS = {
     "Worldwide": ("US", "EN"),
@@ -34,7 +38,7 @@ RANGES = {"Past 24 hours": "when:1d", "Past week": "when:7d", "Any time": ""}
 # obvious gaming/entertainment noise from real-world research results.
 EXCLUDED_DOMAINS = ("ua-stena.info",)
 NOISE_TERMS = (
-    "gta 6", "grand theft auto", "video game", "gaming", "gameplay",
+    "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
     "minecraft", "call of duty", "game release", "gaming storyline",
 )
@@ -43,10 +47,12 @@ def is_relevant_story(entry):
     title = entry.get("title", "")
     summary = entry.get("summary", "")
     link = entry.get("link", "")
-    source = entry.get("source", {}).get("title", "")
-    text = " ".join((title, summary, source, link)).lower()
-    host = urlparse(link).netloc.lower()
-    if any(domain in host or domain in source.lower() for domain in EXCLUDED_DOMAINS):
+    source_obj = entry.get("source", {})
+    source = source_obj.get("title", "") if hasattr(source_obj, "get") else ""
+    source_url = source_obj.get("href", "") if hasattr(source_obj, "get") else ""
+    text = " ".join((title, summary, source, source_url, link)).lower()
+    host = (urlparse(source_url or link).hostname or "").lower()
+    if any(host == domain or host.endswith("." + domain) or domain in text for domain in EXCLUDED_DOMAINS):
         return False
     if any(term in text for term in NOISE_TERMS):
         return False
@@ -156,7 +162,7 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 </section>
 {% if daily_stories is not none %}
 <section class="panel"><h2>Today’s research shortlist</h2>
-<p class="muted">Top candidates found across all six topics in the past 24 hours. Ranking is based on recency and feed order, not AI verification.</p>
+<p class="muted">Top candidates found across all topics in the past 24 hours. Ranking is based on recency and feed order, not AI verification.</p>
 {% if daily_stories %}
 {% for s in daily_stories %}
 <article class="story"><h3>{{loop.index}}. {{s.title}}</h3><div class="meta">{{s.category}} · {{s.published}} · {{s.source}}{% if s.publisher_domain %} · {{s.publisher_domain}}{% endif %}</div>
@@ -169,9 +175,9 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 {% if searched %}
 <section><h2>Research results: {{category}}</h2>
 {% if stories %}
-<p class="muted">Found {{stories|length}} candidate stories. Obvious gaming noise and ua-stena.info results are filtered out. {% if filtered_count %}{{filtered_count}} irrelevant results were skipped.{% endif %} Open each source and verify dates, evidence and independent coverage.</p>
+<p class="muted">Search combines Google News, Bing News, specialist publisher queries and Rambler-indexed results. ua-stena.info is excluded. {% if filtered_count %}{{filtered_count}} irrelevant results were skipped.{% endif %} Verify event dates, evidence and independent coverage.</p>{% if youtube_status %}<div class="notice warn">{{youtube_status}} You can still open <a href="https://www.youtube.com/results?search_query={{category|urlencode}}" target="_blank" rel="noopener noreferrer">YouTube search for this topic</a>.</div>{% endif %}
 {% for s in stories %}
-<article class="story"><h3>{{loop.index}}. {{s.title}}</h3>
+<article class="story">{% if s.thumbnail %}<p><a href="{{s.link}}" target="_blank" rel="noopener noreferrer"><img src="{{s.thumbnail}}" alt="" style="max-width:100%;height:auto;border-radius:6px"></a></p>{% endif %}<h3>{{loop.index}}. {{s.title}}</h3>
 <p>{{s.summary|striptags|truncate(500)}}</p>
 <div class="meta">Published: {{s.published}} · Feed source: {{s.source}}{% if s.publisher_domain %} · {{s.publisher_domain}}{% endif %}</div>
 {% if s.link %}<p><a class="button" href="{{s.link}}" target="_blank" rel="noopener noreferrer">Open original report</a></p>{% endif %}
@@ -255,12 +261,143 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 </body></html>
 """
 
+
+CATEGORY_SIGNALS = {
+    "UFOs & unexplained": ("ufo", "uap", "unidentified aerial", "unexplained aerial", "mysterious lights", "strange lights", "flying object", "alien", "sky sighting"),
+    "Strange events & creatures": ("creature", "cryptid", "monster", "beast", "mysterious animal", "strange animal", "strange event", "unusual sighting", "bizarre"),
+    "Disasters & extreme events": ("earthquake", "volcano", "eruption", "flood", "wildfire", "hurricane", "tornado", "tsunami", "landslide", "disaster", "extreme weather", "fireball", "meteor", "crash"),
+    "Wars & global events": ("war", "conflict", "missile", "military", "geopolitical", "airstrike", "invasion", "ceasefire", "attack", "drone", "troops"),
+    "Science & discoveries": ("discovery", "breakthrough", "research", "scientist", "study", "space", "astronomy", "nasa", "new species", "fossil", "experiment"),
+    "Mysteries & archaeology": ("archaeolog", "ancient", "tomb", "lost city", "artifact", "mystery", "ruins", "excavation", "shipwreck", "historical"),
+    "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "medium", "призрак", "привидение", "полтергейст", "паранорм"),
+}
+CATEGORY_SIGNALS_RU = {
+    "UFOs & unexplained": ("нло", "неопознанный объект", "неопознанный летающий", "аномальный свет", "странные огни", "светящийся объект"),
+    "Strange events & creatures": ("существо", "чудовище", "монстр", "зверь", "странное происшествие", "необычное явление", "криптид"),
+    "Disasters & extreme events": ("землетрясение", "извержение", "наводнение", "пожар", "ураган", "торнадо", "цунами", "оползень", "катастрофа", "метеорит"),
+    "Science & discoveries": ("открытие", "учёные", "ученые", "исследование", "наука", "новый вид", "ископаемое", "космос"),
+    "Mysteries & archaeology": ("археология", "древний", "гробница", "артефакт", "загадка", "руины", "раскопки", "кораблекрушение"),
+    "Paranormal": ("паранорм", "призрак", "привидение", "полтергейст", "сверхъестественный", "проклятый", "призрачный"),
+}
+SPECIALIST_DOMAINS = {
+    "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com"),
+    "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com", "singularfortean.com"),
+    "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org"),
+    "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com", "cnn.com"),
+    "Science & discoveries": ("nasa.gov", "esa.int", "livescience.com", "sciencedaily.com", "phys.org", "iflscience.com", "nature.com", "science.org"),
+    "Mysteries & archaeology": ("smithsonianmag.com", "archaeology.org", "livescience.com", "nationalgeographic.com", "heritagedaily.com", "phys.org"),
+    "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com", "thedebrief.org"),
+}
+
+def _fetch_search_feed(url, provider):
+    try:
+        response = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/2.0)"}, timeout=12)
+        response.raise_for_status()
+        return provider, feedparser.parse(response.content).entries
+    except Exception:
+        return provider, []
+
+def search_news_sources(category, terms, gl, hl, period, limit):
+    time_filter = RANGES[period]
+    exclude = '-site:ua-stena.info -site:www.ua-stena.info -"GTA 6" -"GTA VI" -gaming -gameplay'
+    base_query = " ".join(x for x in (terms, time_filter, exclude) if x)
+    domains = SPECIALIST_DOMAINS.get(category, ())
+    site_clause = "(" + " OR ".join("site:" + domain for domain in domains) + ")"
+    specialist_query = " ".join(x for x in (terms, time_filter, site_clause, exclude) if x)
+    rambler_query = " ".join(x for x in (terms, time_filter, "(site:rambler.ru OR site:news.rambler.ru)", exclude) if x)
+    google = "https://news.google.com/rss/search?q=" + quote_plus(base_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
+    bing = "https://www.bing.com/news/search?q=" + quote_plus(terms + " " + time_filter + " -site:ua-stena.info -gaming") + "&format=rss&setlang=en-us"
+    specialist = "https://news.google.com/rss/search?q=" + quote_plus(specialist_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
+    rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
+    feeds = [(google, "Google News"), (bing, "Bing News"), (specialist, "Specialist publishers"), (rambler, "Rambler-indexed results"),
+        ("https://news.rambler.ru/rss/head/?limit=100", "Rambler RSS")]
+    combined = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(_fetch_search_feed, url, provider) for url, provider in feeds]
+        for future in as_completed(futures):
+            provider, entries = future.result()
+            combined.extend((entry, provider) for entry in entries)
+    stories, seen = [], set()
+    filtered = 0
+    signals = CATEGORY_SIGNALS.get(category, ())
+    for entry, provider in combined:
+        title = entry.get("title", "Untitled").strip()
+        summary = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ")
+        link = entry.get("link", "")
+        source_obj = entry.get("source", {})
+        source_name = source_obj.get("title", "Source not identified") if hasattr(source_obj, "get") else "Source not identified"
+        source_url = source_obj.get("href", "") if hasattr(source_obj, "get") else ""
+        source_domain = urlparse(source_url or link).netloc.lower().removeprefix("www.")
+        text = (title + " " + summary).lower()
+        if not title or not link or not is_relevant_story(entry) or "ua-stena.info" in (link + " " + source_url + " " + source_domain).lower():
+            filtered += 1
+            continue
+        signals_ru = CATEGORY_SIGNALS_RU.get(category, ())
+        if signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
+            filtered += 1
+            continue
+        if period != "Any time" and entry.get("published_parsed"):
+            age_hours = (time.time() - time.mktime(entry.published_parsed)) / 3600
+            max_hours = 24 if period == "Past 24 hours" else 168
+            if age_hours > max_hours or age_hours < -2:
+                filtered += 1
+                continue
+        key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        published_ts = time.mktime(entry.published_parsed) if entry.get("published_parsed") else 0
+        stories.append({"title": title, "link": link, "summary": summary, "published": entry.get("published", "Date unavailable"),
+            "source": source_name, "publisher_domain": source_domain, "feed_provider": provider, "_published_ts": published_ts})
+    stories.sort(key=lambda item: item.get("_published_ts", 0), reverse=True)
+    for story in stories:
+        story.pop("_published_ts", None)
+    return stories[:limit], filtered
+
+YOUTUBE_QUERIES = {
+    "UFOs & unexplained": "UFO sighting unexplained lights eyewitness footage",
+    "Strange events & creatures": "strange creature unusual event eyewitness footage",
+    "Disasters & extreme events": "natural disaster extreme weather event footage",
+    "Wars & global events": "breaking world conflict event footage",
+    "Science & discoveries": "science discovery new research space discovery video",
+    "Mysteries & archaeology": "archaeology discovery ancient mystery excavation video",
+    "Paranormal": "paranormal encounter ghost sighting investigation video",
+}
+
+def search_youtube(category, period, gl, limit=5):
+    api_key = os.environ.get("YOUTUBE_API_KEY", "").strip()
+    if not api_key:
+        return [], "YouTube API key is not configured in Render."
+    params = {"part": "snippet", "q": YOUTUBE_QUERIES.get(category, category) + " -gaming -gameplay -GTA", "type": "video", "order": "date",
+        "maxResults": min(10, max(3, limit)), "regionCode": gl, "key": api_key}
+    if period == "Past 24 hours":
+        params["publishedAfter"] = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    elif period == "Past week":
+        params["publishedAfter"] = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    try:
+        response = requests.get("https://www.googleapis.com/youtube/v3/search", params=params, timeout=12)
+        response.raise_for_status()
+        videos = []
+        for item in response.json().get("items", []):
+            video_id = item.get("id", {}).get("videoId")
+            snippet = item.get("snippet", {})
+            title, description = snippet.get("title", ""), snippet.get("description", "")
+            if not video_id or any(term in (title + " " + description).lower() for term in NOISE_TERMS):
+                continue
+            videos.append({"title": title, "summary": description, "link": "https://www.youtube.com/watch?v=" + video_id,
+                "published": snippet.get("publishedAt", "Date unavailable"), "source": "YouTube · " + snippet.get("channelTitle", "channel"),
+                "publisher_domain": "youtube.com", "thumbnail": snippet.get("thumbnails", {}).get("medium", {}).get("url", ""),
+                "is_video": True, "feed_provider": "YouTube"})
+        return videos, ""
+    except Exception as exc:
+        return [], "YouTube search error: " + str(exc)[:160
+
 def render_page(**kwargs):
     defaults = {
         "categories": list(CATEGORIES), "regions": list(REGIONS), "ranges": list(RANGES),
         "category": "UFOs & unexplained", "region": "Worldwide",
         "period": "Past 24 hours", "limit": 15, "searched": False,
-        "stories": [], "daily_stories": None, "filtered_count": 0, "draft": None, "analysis_report": None, "error": None, "source_link": None,
+        "stories": [], "daily_stories": None, "filtered_count": 0, "youtube_status": None, "draft": None, "analysis_report": None, "error": None, "source_link": None,
         "research_results": None, "research_title": "", "original_summary": "", "research_publisher_count": 0, "research_date_count": 0, "extracted_original": None, "extracted_results": None,
         "checklist": None, "idea": "",
     }
@@ -284,82 +421,45 @@ def search():
     region = region if region in REGIONS else "Worldwide"
     period = period if period in RANGES else "Past 24 hours"
     gl, hl = REGIONS[region]
-    query = " ".join(part for part in (CATEGORIES[category], RANGES[period], "-site:ua-stena.info", "-\"GTA 6\"", "-gaming", "-gameplay") if part)
-    url = "https://news.google.com/rss/search?q=" + quote_plus(query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     try:
-        parsed = feedparser.parse(url)
-        stories = []
-        seen_titles = set()
-        filtered_count = 0
-        for entry in parsed.entries:
-            if not is_relevant_story(entry):
-                filtered_count += 1
-                continue
-            title = entry.get("title", "Untitled").strip()
-            title_key = title.lower()
-            if title_key in seen_titles:
-                continue
-            seen_titles.add(title_key)
-            stories.append({
-                "title": title,
-                "link": entry.get("link", ""),
-                "summary": entry.get("summary", ""),
-                "published": entry.get("published", "Date unavailable"),
-                "source": entry.get("source", {}).get("title", "Source not identified"),
-            })
-            if len(stories) >= limit:
-                break
-        return render_page(category=category, region=region, period=period, limit=limit, searched=True, stories=stories, filtered_count=filtered_count)
+        news, filtered_count = search_news_sources(category, CATEGORIES[category], gl, hl, period, limit)
+        videos, youtube_status = search_youtube(category, period, gl, min(10, limit))
+        seen = {re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip() for item in news}
+        unique_videos = []
+        for video in videos:
+            key = re.sub(r"[^a-z0-9]+", " ", video["title"].lower()).strip()
+            if key and key not in seen:
+                unique_videos.append(video)
+                seen.add(key)
+        combined = news[:max(0, limit - len(unique_videos))] + unique_videos[:limit]
+        return render_page(category=category, region=region, period=period, limit=limit, searched=True,
+            stories=combined[:limit], filtered_count=filtered_count, youtube_status=youtube_status)
     except Exception as exc:
-        return render_page(category=category, region=region, period=period, limit=limit, searched=True, error="News search failed: " + str(exc)), 502
+        return render_page(category=category, region=region, period=period, limit=limit, searched=True,
+            error="News search failed: " + str(exc)), 502
 
 @app.post("/daily")
 def daily_shortlist():
-    """Build an on-demand 24-hour shortlist across all editorial categories."""
+    """Build a broader 24-hour shortlist from multiple news feeds."""
     stories = []
     seen_titles = set()
     errors = []
     for category, terms in CATEGORIES.items():
-        query = " ".join(part for part in (terms, "when:1d", "-site:ua-stena.info",
-                         '-"GTA 6"', "-gaming", "-gameplay") if part)
-        url = "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=en&gl=US&ceid=US:en"
         try:
-            parsed = feedparser.parse(url)
-            if getattr(parsed, "bozo", False) and not parsed.entries:
-                errors.append(category)
-                continue
-            for entry in parsed.entries:
-                if not is_relevant_story(entry):
-                    continue
-                title = entry.get("title", "").strip()
-                key = " ".join(title.lower().split())
-                if not title or key in seen_titles:
+            candidates, _ = search_news_sources(category, terms, "US", "EN", "Past 24 hours", 4)
+            for item in candidates[:3]:
+                key = re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip()
+                if not key or key in seen_titles:
                     continue
                 seen_titles.add(key)
-                source_url = entry.get("source", {}).get("href", "") or entry.get("source", {}).get("url", "")
-                domain = urlparse(source_url).netloc.lower().removeprefix("www.")
-                published_ts = time.mktime(entry.published_parsed) if entry.get("published_parsed") else 0
-                stories.append({
-                    "title": title,
-                    "summary": entry.get("summary", ""),
-                    "published": entry.get("published", "Date unavailable"),
-                    "source": entry.get("source", {}).get("title", "Source not identified"),
-                    "publisher_domain": domain,
-                    "link": entry.get("link", ""),
-                    "category": category,
-                    "_published_ts": published_ts,
-                })
-        except Exception:
-            errors.append(category)
-    stories.sort(key=lambda item: item["_published_ts"], reverse=True)
+                item["category"] = category
+                stories.append(item)
+        except Exception as exc:
+            errors.append(category + ": " + type(exc).__name__)
+    stories.sort(key=lambda item: item.get("published", ""), reverse=True)
     shortlist = stories[:15]
-    for item in shortlist:
-        item.pop("_published_ts", None)
-    message = None
-    if errors:
-        message = "Some topic feeds could not be searched: " + ", ".join(errors) + ". The shortlist may be incomplete."
+    message = "Some category searches failed: " + ", ".join(errors) if errors else None
     return render_page(daily_stories=shortlist, error=message)
-
 
 @app.post("/research")
 def research():

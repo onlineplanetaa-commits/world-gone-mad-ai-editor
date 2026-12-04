@@ -4,7 +4,10 @@ A research and editorial assistant for the public Telegram channel **World Gone 
 
 ## What it does
 
-- Searches Google News RSS for English-language story leads across selected topics.
+- Searches Google News RSS, Bing News RSS, Rambler's latest-news RSS, and category-specific specialist publisher queries.
+- Includes dedicated paranormal, UFO, archaeology, science, strange-events and disaster topic searches.
+- Searches YouTube videos by category and publication date when a YouTube Data API key is configured.
+- Filters out ua-stena.info and common gaming/entertainment noise from research results.
 - Lets the editor open the original report and review publication details.
 - Provides a checklist for checking dates, sources, evidence and uncertainty.
 - Can generate an English Telegram draft using an optional OpenAI API key.
@@ -46,6 +49,10 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+## Enable YouTube video search
+
+YouTube video search uses the official YouTube Data API and requires a Google Cloud API key with YouTube Data API v3 enabled. In the Render service Environment settings, add `YOUTUBE_API_KEY` and paste the key there. Never commit the key to GitHub. Without this key, news search still works and the editor shows a direct YouTube topic-search link.
+
 ## Enable AI draft generation
 
 AI drafting requires an OpenAI API key and may incur API charges. It is optional.
@@ -67,6 +74,6 @@ To start it manually:
 3. Choose **Run workflow**, then confirm.
 4. Open the `daily-shortlist/` folder on the `main` branch after the run finishes.
 
-Each run saves a dated Markdown file containing up to 15 candidate stories from the previous 24 hours. The workflow uses public Google News RSS feeds and does not need an OpenAI API key. It does not publish anything to Telegram. The shortlist is a research queue, not fact-checking; verify original reports and independent sources before using a story.
+Each run saves a dated Markdown file containing up to 15 candidate stories from the previous 24 hours. The workflow uses public Google News and Bing News RSS, specialist publisher searches, and Rambler RSS. It does not need an OpenAI API key. It does not publish anything to Telegram. The shortlist is a research queue, not fact-checking; verify original reports and independent sources before using a story.
 
 If no workflow runs appear, check the repository's **Settings → Actions → General** and make sure Actions are enabled and allowed to run.
