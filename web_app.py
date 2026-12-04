@@ -440,7 +440,7 @@ def search_youtube(category, period, gl, limit=5):
                 "is_video": True, "feed_provider": "YouTube"})
         return videos, ""
     except Exception as exc:
-        return [], "YouTube search error: " + str(exc)[:160
+        return [], "YouTube search error: " + str(exc)[:160]
 
 def render_page(**kwargs):
     defaults = {
