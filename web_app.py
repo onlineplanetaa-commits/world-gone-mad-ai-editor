@@ -36,7 +36,7 @@ RANGES = {"Past 24 hours": "when:1d", "Past week": "when:7d", "Any time": ""}
 
 # Keep the Telegram channel independent from the user's website and remove
 # obvious gaming/entertainment noise from real-world research results.
-EXCLUDED_DOMAINS = ("ua-stena.info",)
+EXCLUDED_DOMAINS = ("ua-stena.info", "facebook.com", "fb.com", "instagram.com", "tiktok.com")
 NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
@@ -61,7 +61,9 @@ def is_relevant_story(entry):
     if any(term in text for term in NOISE_TERMS):
         return False
     # Social-network posts are poor primary sources for the research feed.
-    if any(domain in host for domain in ("facebook.com", "instagram.com", "tiktok.com")):
+    if any(domain in host for domain in ("facebook.com", "fb.com", "instagram.com", "tiktok.com")):
+        return False
+    if any(name in source.lower() for name in ("facebook", "instagram", "tiktok")):
         return False
     return True
 
@@ -306,14 +308,14 @@ def _fetch_search_feed(url, provider):
 
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
-    exclude = '-site:ua-stena.info -site:www.ua-stena.info -"GTA 6" -"GTA VI" -gaming -gameplay'
+    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -"GTA 6" -"GTA VI" -gaming -gameplay'
     base_query = " ".join(x for x in (terms, time_filter, exclude) if x)
     domains = SPECIALIST_DOMAINS.get(category, ())
     site_clause = "(" + " OR ".join("site:" + domain for domain in domains) + ")"
     specialist_query = " ".join(x for x in (terms, time_filter, site_clause, exclude) if x)
     rambler_query = " ".join(x for x in (terms, time_filter, "(site:rambler.ru OR site:news.rambler.ru)", exclude) if x)
     google = "https://news.google.com/rss/search?q=" + quote_plus(base_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
-    bing = "https://www.bing.com/news/search?q=" + quote_plus(terms + " " + time_filter + " -site:ua-stena.info -gaming") + "&format=rss&setlang=en-us"
+    bing = "https://www.bing.com/news/search?q=" + quote_plus(terms + " " + time_filter + " -site:ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -gaming") + "&format=rss&setlang=en-us"
     specialist = "https://news.google.com/rss/search?q=" + quote_plus(specialist_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     feeds = [(google, "Google News"), (bing, "Bing News"), (specialist, "Specialist publishers"), (rambler, "Rambler-indexed results"),
