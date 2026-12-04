@@ -384,6 +384,96 @@ def _fetch_search_feed(url, provider):
     except Exception:
         return provider, []
 
+
+# Discover category-specific RSS feeds from publishers' own section pages.
+CATEGORY_SECTION_SITES = {
+    "Paranormal": (
+        ("spookyisles.com", "https://www.spookyisles.com/"),
+        ("phantomsandmonsters.com", "https://phantomsandmonsters.com/"),
+        ("ghosttheory.com", "https://ghosttheory.com/"),
+        ("anomalist.com", "https://www.anomalist.com/"),
+        ("dailygrail.com", "https://www.dailygrail.com/"),
+        ("cryptomundo.com", "https://cryptomundo.com/"),
+        ("cryptozoologynews.com", "https://cryptozoologynews.com/"),
+        ("higgypop.com", "https://www.higgypop.com/"),
+        ("coasttocoastam.com", "https://www.coasttocoastam.com/pages/rss/"),
+    ),
+}
+SECTION_MATCH_TERMS = {
+    "Paranormal": (
+        "paranormal", "supernatural", "ghost", "haunting", "haunted",
+        "witch", "occult", "cryptid", "cryptozool", "bigfoot", "sasquatch",
+        "mothman", "creature", "mysteries", "anomal", "fortean",
+        "spirituality", "ufo", "weird", "bizarre",
+    ),
+}
+SECTION_SKIP_TERMS = (
+    "shop", "store", "book", "merch", "ticket", "tour", "podcast",
+    "radio", "video", "film", "movie", "review", "advert", "donate",
+    "subscribe", "contact", "about", "login", "account",
+)
+
+def _discover_category_section_feeds(category):
+    """Return RSS/Atom feeds exposed by matching publisher topic sections."""
+    found = {}
+    sites = CATEGORY_SECTION_SITES.get(category, ())
+    match_terms = SECTION_MATCH_TERMS.get(category, ())
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/2.1)", "Accept": "text/html,application/rss+xml,application/atom+xml"}
+    for domain, index_url in sites:
+        try:
+            response = requests.get(index_url, headers=headers, timeout=7)
+            response.raise_for_status()
+            soup = BeautifulSoup(response.text[:1500000], "html.parser")
+            candidates = []
+            for link_tag in soup.find_all("link", href=True):
+                rel = " ".join(link_tag.get("rel", [])).lower()
+                typ = str(link_tag.get("type", "")).lower()
+                label = (str(link_tag.get("title", "")) + " " + str(link_tag.get("href", ""))).lower()
+                if ("alternate" in rel and ("rss" in typ or "atom" in typ)
+                        and any(term in label for term in match_terms)
+                        and not any(term in label for term in SECTION_SKIP_TERMS)):
+                    candidates.append((urljoin(index_url, link_tag["href"]), domain))
+            for anchor in soup.find_all("a", href=True):
+                href = urljoin(index_url, anchor["href"])
+                parsed = urlparse(href)
+                host = (parsed.hostname or "").lower().removeprefix("www.")
+                label = (anchor.get_text(" ", strip=True) + " " + href).lower()
+                if host != domain and not host.endswith("." + domain):
+                    continue
+                if not any(term in label for term in match_terms):
+                    continue
+                if any(term in label for term in SECTION_SKIP_TERMS):
+                    continue
+                if parsed.path in ("", "/") or len(parsed.path.strip("/")) < 3:
+                    continue
+                candidates.append((href, domain))
+            for section_url, site_domain in candidates[:12]:
+                try:
+                    section_response = requests.get(section_url, headers=headers, timeout=6)
+                    section_response.raise_for_status()
+                    section_soup = BeautifulSoup(section_response.text[:1000000], "html.parser")
+                    feed_urls = []
+                    for link_tag in section_soup.find_all("link", href=True):
+                        rel = " ".join(link_tag.get("rel", [])).lower()
+                        typ = str(link_tag.get("type", "")).lower()
+                        if "alternate" in rel and ("rss" in typ or "atom" in typ):
+                            feed_urls.append(urljoin(section_url, link_tag["href"]))
+                    parsed_section = urlparse(section_url)
+                    if parsed_section.path.rstrip("/"):
+                        feed_urls.extend((
+                            section_url.rstrip("/") + "/feed/",
+                            section_url.rstrip("/") + "/feed",
+                            section_url.rstrip("/") + "?feed=rss2",
+                        ))
+                    for feed_url in feed_urls:
+                        if feed_url not in found:
+                            found[feed_url] = "Section RSS · " + site_domain
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return list(found.items())
+
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
     exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -site:target.com -site:walmart.com -site:amazon.com -site:ebay.com -site:etsy.com -site:zoro.com -site:partswarehouse.com -site:homedepot.com -site:lowes.com -site:bestbuy.com -site:aliexpress.com -site:temu.com -site:wayfair.com -site:roku.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame -"for sale" -"buy now" -"stock price" -"appliance parts"'
@@ -396,6 +486,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     feeds = [(google, "Google News"), (bing, "Bing News"), (rambler, "Rambler-indexed results"),
         ("https://news.rambler.ru/rss/head/?limit=100", "Rambler RSS")]
+    # Add publisher-owned feeds discovered from matching topic/category pages.
+    feeds.extend(_discover_category_section_feeds(category))
     # Category-specific editorial queries prevent one broad keyword search
     # from dominating results. Every category gets multiple focused Google News
     # RSS searches in addition to the general query and publisher-domain searches.
