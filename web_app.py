@@ -23,7 +23,7 @@ CATEGORIES = {
     "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire)',
     "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists)',
     "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins")',
-    "Paranormal": '("paranormal encounter" OR "ghost sighting" OR haunted OR poltergeist OR "unexplained paranormal" OR "paranormal investigation")',
+    "Paranormal": '("paranormal investigation" OR "ghost sighting" OR "ghost caught on camera" OR poltergeist OR apparition OR "unexplained phenomena" OR "haunting investigation" OR exorcism)',
 }
 REGIONS = {
     "Worldwide": ("US", "EN"),
@@ -41,6 +41,10 @@ NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
     "minecraft", "call of duty", "game release", "gaming storyline",
+    "haunted house", "haunted trail", "haunted attraction", "haunted event", "haunted tour",
+    "haunted christmas", "horror film", "horror movie", "select theaters", "in theaters",
+    "movie trailer", "film trailer", "ticket", "tickets", "christmas offering",
+    "attraction", "amusement park", "escape room", "haunted hayride",
 )
 
 def is_relevant_story(entry):
@@ -55,6 +59,9 @@ def is_relevant_story(entry):
     if any(host == domain or host.endswith("." + domain) or domain in text for domain in EXCLUDED_DOMAINS):
         return False
     if any(term in text for term in NOISE_TERMS):
+        return False
+    # Social-network posts are poor primary sources for the research feed.
+    if any(domain in host for domain in ("facebook.com", "instagram.com", "tiktok.com")):
         return False
     return True
 
@@ -269,7 +276,7 @@ CATEGORY_SIGNALS = {
     "Wars & global events": ("war", "conflict", "missile", "military", "geopolitical", "airstrike", "invasion", "ceasefire", "attack", "drone", "troops"),
     "Science & discoveries": ("discovery", "breakthrough", "research", "scientist", "study", "space", "astronomy", "nasa", "new species", "fossil", "experiment"),
     "Mysteries & archaeology": ("archaeolog", "ancient", "tomb", "lost city", "artifact", "mystery", "ruins", "excavation", "shipwreck", "historical"),
-    "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "medium", "призрак", "привидение", "полтергейст", "паранорм"),
+    "Paranormal": ("paranormal", "ghost sighting", "ghost caught", "ghost investigation", "poltergeist", "apparition", "supernatural", "haunting investigation", "unexplained phenomena", "exorcism", "призрак", "привидение", "полтергейст", "паранорм"),
 }
 CATEGORY_SIGNALS_RU = {
     "UFOs & unexplained": ("нло", "неопознанный объект", "неопознанный летающий", "аномальный свет", "странные огни", "светящийся объект"),
@@ -286,7 +293,7 @@ SPECIALIST_DOMAINS = {
     "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com", "cnn.com"),
     "Science & discoveries": ("nasa.gov", "esa.int", "livescience.com", "sciencedaily.com", "phys.org", "iflscience.com", "nature.com", "science.org"),
     "Mysteries & archaeology": ("smithsonianmag.com", "archaeology.org", "livescience.com", "nationalgeographic.com", "heritagedaily.com", "phys.org"),
-    "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com", "thedebrief.org"),
+    "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com"),
 }
 
 def _fetch_search_feed(url, provider):
@@ -333,7 +340,13 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             filtered += 1
             continue
         signals_ru = CATEGORY_SIGNALS_RU.get(category, ())
-        if signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
+        if category == "Paranormal":
+            # Require a clear paranormal-research signal; the generic word "haunted" is intentionally insufficient.
+            strong_signals = ("paranormal", "ghost sighting", "ghost caught", "ghost investigation", "poltergeist", "apparition", "supernatural", "haunting investigation", "unexplained phenomena", "exorcism", "призрак", "привидение", "полтергейст", "паранорм")
+            if any(term in text for term in NOISE_TERMS) or not any(signal in text for signal in strong_signals):
+                filtered += 1
+                continue
+        elif signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
             filtered += 1
             continue
         if period != "Any time":
