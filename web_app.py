@@ -103,11 +103,20 @@ def is_relevant_story(entry):
 
     # RSS may omit source.href and expose a platform only in its label/headline.
     publisher_text = (source + " " + title + " " + summary).lower()
-    # Finance subdomains and streaming catalogues are not reporting sources.
-    finance_host = (urlparse(source_url or link).hostname or "").lower()
-    if any(domain in finance_host for domain in ("finance.yahoo.", "ca.finance.yahoo.")):
-        return False
     if any(term in publisher_text for term in PRODUCT_NOISE_TERMS):
+        return False
+    # Reject obvious commercial listings and entertainment releases that
+    # happen to contain UFO/UAP as a name or product keyword.
+    ufo_noise = (
+        "for sale", "buy now", "buy ", "shop now", "add to cart", "price & history",
+        "stock price", "stock quote", "etf", "raincoat", "aquarium", "betta",
+        "decor", "grips", "lock-on", "sweatshirt", "hoodie", "t-shirt",
+        "album", "reissue", "record label", "vinyl", "tracklist", "discography",
+        "podcast", "radio show", "wellness & supplementation",
+    )
+    if any(term in publisher_text for term in ufo_noise):
+        return False
+    if re.search(r"\\b(?:ep|episode)\\s*#?\\s*\\d+\\b", publisher_text):
         return False
     # Product listings often pass topic matching because their product name
     # contains "UFO", "UAP" or "alien". Reject commerce language and SKU-like titles.
@@ -442,6 +451,25 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             if (any(term in text for term in NOISE_TERMS)
                     or any(term in text for term in entertainment_noise)
                     or not any(signal in text for signal in paranormal_signals)):
+                filtered += 1
+                continue
+        elif category == "UFOs & unexplained":
+            # A bare "UFO" match is ambiguous (band names, products, funds).
+            # Require an actual aerial/UAP reporting context in the headline or summary.
+            ufo_context = (
+                "uap", "unidentified aerial", "unidentified flying", "aerial phenomenon",
+                "flying object", "ufo sighting", "ufo sightings", "uap sighting",
+                "sighting", "sighted", "mysterious lights", "strange lights",
+                "flying saucer", "orb", "aircraft", "craft", "pilot", "airspace",
+                "radar", "witness", "footage", "encounter", "pentagon", "military",
+                "disclosure", "declassified", "hearing", "investigation", " nasa ",
+                "scientists", "researchers", "report",
+            )
+            if (not any(signal in text for signal in signals)
+                    and not any(signal in text for signal in signals_ru)):
+                filtered += 1
+                continue
+            if not any(signal in text for signal in ufo_context):
                 filtered += 1
                 continue
         elif signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
