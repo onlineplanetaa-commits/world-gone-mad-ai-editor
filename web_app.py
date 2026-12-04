@@ -42,7 +42,16 @@ SOCIAL_DOMAINS = (
     "t.co", "threads.net", "reddit.com", "pinterest.com", "linkedin.com",
     "snapchat.com", "tumblr.com",
 )
-EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS
+# Search is strictly for written articles, not video platforms or gaming sites.
+VIDEO_DOMAINS = (
+    "youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com",
+    "dailymotion.com", "twitch.tv", "rumble.com", "bitchute.com",
+)
+GAMING_DOMAINS = (
+    "cosmichearthgames.com", "gamespot.com", "ign.com", "kotaku.com",
+    "polygon.com", "pcgamer.com", " eurogamer.net", "gameinformer.com",
+)
+EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS + VIDEO_DOMAINS + GAMING_DOMAINS
 NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
@@ -75,13 +84,24 @@ def is_relevant_story(entry):
         if host and any(host == domain or host.endswith("." + domain) for domain in EXCLUDED_DOMAINS):
             return False
 
-    # RSS may omit source.href and expose the social platform only in its label/headline.
-    publisher_text = (source + " " + title).lower()
-    social_names = (
+    # RSS may omit source.href and expose a platform only in its label/headline.
+    publisher_text = (source + " " + title + " " + summary).lower()
+    platform_names = (
         "facebook", "instagram", "tiktok", "twitter", "x.com", "threads",
         "reddit", "pinterest", "linkedin", "snapchat", "tumblr",
+        "youtube", "youtu.be", "vimeo", "dailymotion", "twitch", "rumble",
     )
-    if any(name in publisher_text for name in social_names):
+    if any(name in publisher_text for name in platform_names):
+        return False
+    # Reject game publishers even when their headlines contain paranormal keywords.
+    source_host = ""
+    try:
+        source_host = (urlparse(source_url or link).hostname or "").lower().removeprefix("www.")
+    except Exception:
+        pass
+    if any(token in source_host for token in ("games", "gaming", "gamespot", "gameinformer")):
+        return False
+    if "cosmic hearth games" in publisher_text or "gaming" in publisher_text or "video game" in publisher_text:
         return False
 
     combined_text = " ".join((title, summary, source, source_url, link)).lower()
@@ -329,7 +349,7 @@ def _fetch_search_feed(url, provider):
 
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
-    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -"GTA 6" -"GTA VI" -gaming -gameplay'
+    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame'
     base_query = " ".join(x for x in (terms, time_filter, exclude) if x)
     domains = SPECIALIST_DOMAINS.get(category, ())
     google = "https://news.google.com/rss/search?q=" + quote_plus(base_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
