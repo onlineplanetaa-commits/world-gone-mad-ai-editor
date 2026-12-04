@@ -427,6 +427,197 @@ def _direct_topic_feed_entries(category):
             collected.extend((entry, provider) for entry in entries)
     return collected
 
+
+# Curated editorial category pages. These are section/topic archives, not
+# keyword search pages. The crawler reads article links and publication dates
+# from the publisher's own listing/article metadata.
+CATEGORY_SECTION_URLS = {
+    "UFOs & unexplained": (
+        ("The Guardian · UFOs", "https://www.theguardian.com/world/ufos"),
+        ("The Debrief · UAP", "https://thedebrief.org/uap"),
+        ("The Debrief · UFO", "https://thedebrief.org/tag/ufo/"),
+        ("Paranormal News Media · UFOs & UAP", "https://paranormalnews.media/category/ufos-uap/"),
+    ),
+    "Paranormal": (
+        ("Paranormal News Media · Ghosts & Hauntings", "https://paranormalnews.media/category/ghosts-hauntings/"),
+        ("Paranormal News Media · Cryptids", "https://paranormalnews.media/category/cryptids/"),
+        ("Paranormal News Media · Unexplained", "https://paranormalnews.media/category/unexplained/"),
+        ("The Debrief · UFO", "https://thedebrief.org/tag/ufo/"),
+    ),
+    "Strange events & creatures": (
+        ("Paranormal News Media · Cryptids", "https://paranormalnews.media/category/cryptids/"),
+        ("Paranormal News Media · Unexplained", "https://paranormalnews.media/category/unexplained/"),
+        ("The Guardian · UFOs", "https://www.theguardian.com/world/ufos"),
+    ),
+}
+
+ARTICLE_PATH_NOISE = (
+    "/tag/", "/category/", "/author/", "/about", "/contact", "/privacy",
+    "/terms", "/search", "/page/", "/newsletter", "/subscribe", "/podcast",
+)
+
+def _parse_section_date(value):
+    """Parse common publisher date metadata into a UTC struct_time."""
+    if not value:
+        return None
+    value = str(value).strip()
+    # ISO-8601 (including date-only and timezone offsets).
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).timetuple()
+    except (ValueError, TypeError):
+        pass
+    # RFC 822/2822 dates used by some article metadata.
+    try:
+        dt = datetime.strptime(value[:32], "%a, %d %b %Y %H:%M:%S %z")
+        return dt.astimezone(timezone.utc).timetuple()
+    except (ValueError, TypeError):
+        pass
+    # Date strings embedded in section cards: "October 23, 2026" or "Oct 23 2026".
+    patterns = ("%B %d, %Y", "%b %d, %Y", "%B %d %Y", "%b %d %Y",
+                "%Y-%m-%d", "%d %B %Y", "%d %b %Y")
+    for pattern in patterns:
+        try:
+            return datetime.strptime(value[:len(pattern)+12], pattern).replace(tzinfo=timezone.utc).timetuple()
+        except (ValueError, TypeError):
+            try:
+                return datetime.strptime(value, pattern).replace(tzinfo=timezone.utc).timetuple()
+            except (ValueError, TypeError):
+                continue
+    match = re.search(r"\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b", value)
+    if match:
+        try:
+            return datetime(int(match.group(1)), int(match.group(2)), int(match.group(3)),
+                            tzinfo=timezone.utc).timetuple()
+        except ValueError:
+            pass
+    match = re.search(r"\b([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(20\d{2})\b", value)
+    if match:
+        for pattern in ("%B %d %Y", "%b %d %Y"):
+            try:
+                dt = datetime.strptime(" ".join(match.groups()), pattern).replace(tzinfo=timezone.utc)
+                return dt.timetuple()
+            except ValueError:
+                continue
+    return None
+
+def _article_published_metadata(soup):
+    """Return the first publication date found in article metadata/JSON-LD."""
+    for tag in soup.find_all("meta"):
+        key = (tag.get("property") or tag.get("name") or tag.get("itemprop") or "").lower()
+        if key in ("article:published_time", "datepublished", "date", "pubdate",
+                    "publish_date", "parsely-pub-date", "sailthru.date"):
+            parsed = _parse_section_date(tag.get("content"))
+            if parsed:
+                return parsed
+    for tag in soup.find_all("time"):
+        parsed = _parse_section_date(tag.get("datetime") or tag.get_text(" ", strip=True))
+        if parsed:
+            return parsed
+    for node in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(node.string or node.get_text())
+        except Exception:
+            continue
+        stack = data if isinstance(data, list) else [data]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, dict):
+                date_value = item.get("datePublished") or item.get("dateCreated")
+                parsed = _parse_section_date(date_value)
+                if parsed:
+                    return parsed
+                graph = item.get("@graph")
+                if isinstance(graph, list):
+                    stack.extend(graph)
+    return None
+
+def _crawl_category_sections(category, period):
+    """Fetch article cards from selected editorial sections and date-check each item."""
+    sections = CATEGORY_SECTION_URLS.get(category, ())
+    if not sections:
+        return []
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=24 if period == "Past 24 hours" else 168)
+    results = []
+    seen_urls = set()
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/3.0)",
+               "Accept": "text/html,application/xhtml+xml"}
+    for section_name, section_url in sections:
+        try:
+            response = requests.get(section_url, headers=headers, timeout=(4, 8))
+            response.raise_for_status()
+            if "text/html" not in response.headers.get("Content-Type", "").lower():
+                continue
+            section_soup = BeautifulSoup(response.content[:2000000], "html.parser")
+        except Exception:
+            continue
+        # Extract likely article links from the site's own topic/archive listing.
+        candidates = []
+        for anchor in section_soup.select("main a[href], article a[href], .content a[href], a[href]"):
+            href = urljoin(section_url, anchor.get("href", ""))
+            parsed_url = urlparse(href)
+            host = (parsed_url.hostname or "").lower().removeprefix("www.")
+            if parsed_url.scheme not in ("http", "https") or not host:
+                continue
+            if any(path in parsed_url.path.lower() for path in ARTICLE_PATH_NOISE):
+                continue
+            title = anchor.get_text(" ", strip=True)
+            if len(title) < 25 or len(title) > 300:
+                continue
+            if href.rstrip("/") == section_url.rstrip("/") or href in seen_urls:
+                continue
+            # Prefer editorial cards and links with an adjacent date.
+            card = anchor.find_parent(["article", "li"])
+            if card is None:
+                card = anchor.find_parent(["div", "section"])
+            card_text = card.get_text(" ", strip=True)[:1200] if card else ""
+            date_node = card.find("time") if card else None
+            card_date = (date_node.get("datetime") or date_node.get_text(" ", strip=True)) if date_node else ""
+            candidates.append((href.split("#")[0], title, card_text, card_date))
+        # Avoid unbounded article requests from very long archives.
+        for article_url, title, card_text, card_date in candidates[:18]:
+            if article_url in seen_urls:
+                continue
+            seen_urls.add(article_url)
+            published = _parse_section_date(card_date)
+            article_summary = ""
+            article_soup = None
+            # Article metadata is authoritative when the listing card has no date.
+            if published is None or period == "Any time":
+                try:
+                    article_response = requests.get(article_url, headers=headers, timeout=(4, 8))
+                    article_response.raise_for_status()
+                    if "text/html" in article_response.headers.get("Content-Type", "").lower():
+                        article_soup = BeautifulSoup(article_response.content[:1500000], "html.parser")
+                        meta_date = _article_published_metadata(article_soup)
+                        if meta_date:
+                            published = meta_date
+                        description = article_soup.find("meta", attrs={"name": "description"})
+                        if description:
+                            article_summary = description.get("content", "")
+                except Exception:
+                    pass
+            if published is None:
+                continue
+            published_dt = datetime(*published[:6], tzinfo=timezone.utc)
+            if period != "Any time" and (published_dt < cutoff or published_dt > now + timedelta(hours=2)):
+                continue
+            if not article_summary:
+                article_summary = card_text[:700]
+            source_host = (urlparse(article_url).hostname or "").lower().removeprefix("www.")
+            source_label = source_host
+            results.append(({
+                "title": title, "link": article_url, "summary": article_summary,
+                "published": published_dt.strftime("%a, %d %b %Y %H:%M:%S GMT"),
+                "published_parsed": published,
+                "source": {"title": source_label, "href": "https://" + source_host},
+            }, "Publisher section: " + section_name))
+    return results
+
+
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
     exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -site:target.com -site:walmart.com -site:amazon.com -site:ebay.com -site:etsy.com -site:zoro.com -site:partswarehouse.com -site:homedepot.com -site:lowes.com -site:bestbuy.com -site:aliexpress.com -site:temu.com -site:wayfair.com -site:roku.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame -"for sale" -"buy now" -"stock price" -"appliance parts"'
@@ -495,8 +686,11 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         specialist_query = " ".join(x for x in (terms, time_filter, site_clause, exclude) if x)
         specialist_url = "https://news.google.com/rss/search?q=" + quote_plus(specialist_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
         feeds.append((specialist_url, "Specialist publishers " + str(group_index // 5 + 1)))
-    # Direct publisher RSS feeds supplement aggregator keyword results.
-    combined = _direct_topic_feed_entries(category)
+    # Crawl actual editorial topic/archive pages first. These entries carry
+    # publisher-side article dates and are ranked ahead of aggregator keyword hits.
+    combined = _crawl_category_sections(category, period)
+    # Direct publisher RSS feeds supplement the category-page crawl.
+    combined.extend(_direct_topic_feed_entries(category))
     with ThreadPoolExecutor(max_workers=min(10, len(feeds))) as pool:
         futures = [pool.submit(_fetch_search_feed, url, provider) for url, provider in feeds]
         for future in as_completed(futures):
@@ -720,7 +914,9 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         published_ts = published_dt.timestamp() if published_dt else 0
         stories.append({"title": title, "link": link, "summary": summary, "published": entry.get("published", "Date unavailable"),
             "source": source_name, "publisher_domain": source_domain, "feed_provider": provider, "_published_ts": published_ts})
-    stories.sort(key=lambda item: item.get("_published_ts", 0), reverse=True)
+    stories.sort(key=lambda item: (
+        0 if str(item.get("feed_provider", "")).startswith("Publisher section:") else 1,
+        -item.get("_published_ts", 0)))
     for story in stories:
         story.pop("_published_ts", None)
     return stories[:limit], filtered
