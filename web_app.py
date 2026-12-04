@@ -49,7 +49,7 @@ VIDEO_DOMAINS = (
 )
 GAMING_DOMAINS = (
     "cosmichearthgames.com", "gamespot.com", "ign.com", "kotaku.com",
-    "polygon.com", "pcgamer.com", " eurogamer.net", "gameinformer.com",
+    "polygon.com", "pcgamer.com", "eurogamer.net", "gameinformer.com",
 )
 EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS + VIDEO_DOMAINS + GAMING_DOMAINS
 NOISE_TERMS = (
