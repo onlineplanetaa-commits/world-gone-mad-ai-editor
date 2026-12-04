@@ -310,7 +310,7 @@ CATEGORY_SIGNALS_RU = {
     "Paranormal": ("паранорм", "призрак", "привидение", "полтергейст", "сверхъестественный", "проклятый", "призрачный"),
 }
 SPECIALIST_DOMAINS = {
-    "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com", "ufo ofinterest.org", "uapedia.com", "openminds.tv", "enigmalabs.io", "nuforc.org", " nasa.gov", "scientificamerican.com", "newsweek.com", "livescience.com"),
+    "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com", "ufoofinterest.org", "uapedia.com", "openminds.tv", "enigmalabs.io", "nuforc.org", "nasa.gov", "scientificamerican.com", "newsweek.com", "livescience.com"),
     "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com", "singularfortean.com", "discoverwildlife.com", "mongabay.com", "earth.com", "sciencealert.com", "newscientist.com", "smithsonianmag.com", "abc.net.au", "bbc.com"),
     "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org", "reliefweb.int", "weather.com", "accuweather.com", "theguardian.com", "aljazeera.com", "npr.org", "abcnews.go.com"),
     "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com", "cnn.com", "aljazeera.com", "dw.com", "france24.com", "abcnews.go.com", "npr.org", "politico.com", "defensenews.com", "breakingdefense.com", "kyivindependent.com", "ukrinform.net"),
