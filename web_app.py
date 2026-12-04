@@ -368,12 +368,12 @@ def search_youtube_html(category, period, gl, limit=5):
     """Best-effort public YouTube search fallback when no Data API key is configured."""
     query = YOUTUBE_QUERIES.get(category, category)
     try:
-        response = requests.get("https://www.youtube.com/results", params={"search_query": query, "sp": "CAI%3D"},
+        response = requests.get("https://www.youtube.com/results", params={"search_query": query, "sp": "CAI="},
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
                      "Accept-Language": "en-US,en;q=0.9"}, timeout=12)
         response.raise_for_status()
         html = response.text
-        match = re.search(r"ytInitialData\\s*=\\s*", html)
+        match = re.search(r"ytInitialData\s*=\s*", html)
         if not match:
             return [], "YouTube returned no searchable results."
         payload = html[match.end():]
