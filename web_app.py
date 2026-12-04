@@ -364,10 +364,60 @@ YOUTUBE_QUERIES = {
     "Paranormal": "paranormal encounter ghost sighting investigation video",
 }
 
+def search_youtube_html(category, period, gl, limit=5):
+    """Best-effort public YouTube search fallback when no Data API key is configured."""
+    query = YOUTUBE_QUERIES.get(category, category)
+    try:
+        response = requests.get("https://www.youtube.com/results", params={"search_query": query, "sp": "CAI%3D"},
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                     "Accept-Language": "en-US,en;q=0.9"}, timeout=12)
+        response.raise_for_status()
+        html = response.text
+        match = re.search(r"ytInitialData\\s*=\\s*", html)
+        if not match:
+            return [], "YouTube returned no searchable results."
+        payload = html[match.end():]
+        data, _ = json.JSONDecoder().raw_decode(payload.lstrip())
+        found = []
+        def walk(node):
+            if isinstance(node, dict):
+                renderer = node.get("videoRenderer")
+                if renderer:
+                    video_id = renderer.get("videoId", "")
+                    title = "".join(run.get("text", "") for run in renderer.get("title", {}).get("runs", []))
+                    description = " ".join(run.get("text", "") for run in renderer.get("descriptionSnippet", {}).get("runs", []))
+                    published = renderer.get("publishedTimeText", {}).get("simpleText", "Upload date not shown")
+                    text = (title + " " + description).lower()
+                    signals = CATEGORY_SIGNALS.get(category, ())
+                    if video_id and title and not any(term in text for term in NOISE_TERMS) and any(signal in text for signal in signals):
+                        thumbnails = renderer.get("thumbnail", {}).get("thumbnails", [])
+                        thumbnail = thumbnails[-1].get("url", "") if thumbnails else ""
+                        found.append({"title": title, "summary": description, "link": "https://www.youtube.com/watch?v=" + video_id,
+                            "published": published, "source": "YouTube · " + renderer.get("ownerText", {}).get("runs", [{}])[0].get("text", "channel"),
+                            "publisher_domain": "youtube.com", "thumbnail": thumbnail, "is_video": True, "feed_provider": "YouTube search"})
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+        walk(data)
+        unique, seen = [], set()
+        for video in found:
+            if video["link"] in seen:
+                continue
+            seen.add(video["link"])
+            unique.append(video)
+            if len(unique) >= limit:
+                break
+        status = "YouTube results are from public page search; upload dates may be approximate. Add YOUTUBE_API_KEY in Render for API date filtering." if unique else "No relevant YouTube videos were extracted from the public search page."
+        return unique, status
+    except Exception as exc:
+        return [], "YouTube search unavailable: " + type(exc).__name__ + ". The direct topic-search link remains available."
+
 def search_youtube(category, period, gl, limit=5):
     api_key = os.environ.get("YOUTUBE_API_KEY", "").strip()
     if not api_key:
-        return [], "YouTube API key is not configured in Render."
+        return search_youtube_html(category, period, gl, limit)
     params = {"part": "snippet", "q": YOUTUBE_QUERIES.get(category, category) + " -gaming -gameplay -GTA", "type": "video", "order": "date",
         "maxResults": min(10, max(3, limit)), "regionCode": gl, "key": api_key}
     if period == "Past 24 hours":
