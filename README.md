@@ -51,7 +51,7 @@ streamlit run app.py
 
 ## Enable YouTube video search
 
-YouTube video search uses the official YouTube Data API and requires a Google Cloud API key with YouTube Data API v3 enabled. In the Render service Environment settings, add `YOUTUBE_API_KEY` and paste the key there. Never commit the key to GitHub. Without this key, news search still works and the editor shows a direct YouTube topic-search link.
+YouTube search attempts to read public YouTube search results without a key. This fallback can be limited or blocked by YouTube, and upload-date precision may vary. For more reliable search and exact publication-date filtering, enable YouTube Data API v3 in Google Cloud and add `YOUTUBE_API_KEY` in the Render service Environment settings. Never commit the key to GitHub. If both methods are unavailable, the editor provides a direct YouTube topic-search link.
 
 ## Enable AI draft generation
 
