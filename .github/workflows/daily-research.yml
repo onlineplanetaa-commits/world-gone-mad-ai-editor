@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "daily_research.py"
+      - "web_app.py"
       - ".github/workflows/daily-research.yml"
   schedule:
     - cron: "15 6 * * *"
