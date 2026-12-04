@@ -508,6 +508,9 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "unlocking the mysteries", "as a tool for", "product tester",
                 "wants to buy", "house on", "exclusively to", "takes on",
                 "how to", "when will witch hunts",
+                "is there any chance", "crew socks", "iron-on patches",
+                "embroidered patches", "squeeze toy", "travel trailer",
+                "bagged 2014 ram", "ram 3500 dually", "review:",
             )
             paranormal_event_noise = (
                 "eventbrite", "buy tickets", "tickets available", "book now",
@@ -522,6 +525,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "salem.org", "museumsandgalleries.leeds.gov.uk", "finance.biggo.com",
                 "biggo.com", "drjahangirkabir.com", "onlinepornhub.net", "femdom-pov.me",
                 "ma.to", "goodmilesrunning.com", "hauntedrooms.com",
+                "spreaker.com", "streettrucks.com", "podbean.com",
+                "buzzsprout.com", "podcasts.apple.com", "iheart.com", "audacy.com",
             )
             # Require the headline itself to identify an editorial report,
             # investigation, research item, discovery or documented folklore.
@@ -560,7 +565,9 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "christmas carol", "musical ghost story", "stage production", "theatre production",
                 "theater production", "haunted attraction", "paranormal equipment",
                 "emf meter", "ghost hunting equipment", "product tester", "job listing",
-                "penfriend", "pen pal",
+                "penfriend", "pen pal", "crew socks", "iron-on patches",
+                "embroidered patches", "squeeze toy", "travel trailer",
+                "bagged 2014 ram", "ram 3500 dually", "is there any chance",
             )
             paranormal_non_news_domains = (
                 "9now.com.au", "runguides.com", "endorphinsrunning.com",
