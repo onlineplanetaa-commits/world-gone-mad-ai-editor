@@ -871,7 +871,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             try:
                 # Feedparser supplies a UTC time tuple; do not interpret it
                 # through the server's local timezone (mktime).
-                published_dt = datetime(*entry.published_parsed[:6], tzinfo=timezone.utc)
+                published_parts = entry.get("published_parsed")
+                published_dt = datetime(*published_parts[:6], tzinfo=timezone.utc)
             except (TypeError, ValueError, OverflowError):
                 published_dt = None
         if period != "Any time":
@@ -1034,7 +1035,7 @@ def research():
                 seen_publishers.add(publisher_key)
                 published_day = ""
                 if entry.get("published_parsed"):
-                    published_day = time.strftime("%Y-%m-%d", entry.published_parsed)
+                    published_day = time.strftime("%Y-%m-%d", entry.get("published_parsed"))
                 results.append({
                     "title": headline,
                     "source": publisher,
