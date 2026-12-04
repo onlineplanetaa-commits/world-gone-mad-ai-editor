@@ -90,6 +90,7 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         ("Bing News", "https://www.bing.com/news/search?q=" + quote_plus(search_query + " -site:ua-stena.info -gaming") + "&format=rss&setlang=en-us"),
         ("Specialist publishers", "https://news.google.com/rss/search?q=" + quote_plus(site_query) + "&hl=en&gl=US&ceid=US:en"),
         ("Rambler-indexed results", "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + "&hl=en&gl=US&ceid=US:en"),
+        ("Rambler RSS", "https://news.rambler.ru/rss/head/?limit=100"),
     ]
     headers = {
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -146,13 +147,13 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         if "tbc_blox_images" in link.lower():
             continue
         topic_signals = {
-            "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting"),
-            "UFOs & unexplained": ("uap", "alien", "extraterrestrial", "unexplained aerial", "ufo sighting", "ufo encounter", "ufo over", "ufo footage", "ufo report", "ufo mystery", "mistaken for ufo"),
-            "Strange events & creatures": ("creature", "monster", "beast", "cryptid", "mysterious", "strange", "unusual", "sighting"),
-            "Disasters & extreme events": ("earthquake", "volcano", "eruption", "flood", "hurricane", "tornado", "wildfire", "tsunami", "landslide", "disaster", "extreme weather"),
+            "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "паранорм", "призрак", "привидение", "полтергейст"),
+            "UFOs & unexplained": ("uap", "alien", "extraterrestrial", "unexplained aerial", "ufo sighting", "ufo encounter", "ufo over", "ufo footage", "ufo report", "ufo mystery", "mistaken for ufo", "нло", "неопознанный объект", "странные огни"),
+            "Strange events & creatures": ("creature", "monster", "beast", "cryptid", "mysterious", "strange", "unusual", "sighting", "существо", "чудовище", "монстр", "странное происшествие"),
+            "Disasters & extreme events": ("earthquake", "volcano", "eruption", "flood", "hurricane", "tornado", "wildfire", "tsunami", "landslide", "disaster", "extreme weather", "землетрясение", "извержение", "наводнение", "ураган", "катастрофа"),
             "Wars & global events": ("war", "missile", "drone", "airstrike", "airspace", "attack", "invasion", "ceasefire", "troops", "army", "navy", "bombing", "military", "defense", "weapons", "frontline", "casualties", "soldiers", "air defense", "shelling", "occupation", "hostilities"),
-            "Science & discoveries": ("discovery", "breakthrough", "researchers", "scientists", "study finds", "new study", "nasa", "space mission", "astronomers", "telescope", "scientific discovery", "experiment", "new species", "fossil"),
-            "Mysteries & archaeology": ("archaeology", "archaeological", "ancient discovery", "ancient artifact", "mystery", "mysterious discovery", "lost civilization", "shipwreck", "ruins", "excavation", "hidden chamber", "buried city"),
+            "Science & discoveries": ("discovery", "breakthrough", "researchers", "scientists", "study finds", "new study", "nasa", "space mission", "astronomers", "telescope", "scientific discovery", "experiment", "new species", "fossil", "открытие", "учёные", "ученые", "исследование", "космос"),
+            "Mysteries & archaeology": ("archaeology", "archaeological", "ancient discovery", "ancient artifact", "mystery", "mysterious discovery", "lost civilization", "shipwreck", "ruins", "excavation", "hidden chamber", "buried city", "археология", "древний", "гробница", "артефакт", "загадка", "раскопки"),
         }
         topic_text = (title_lower + " " + haystack)
         if not any(signal in topic_text for signal in topic_signals.get(topic, ())):
