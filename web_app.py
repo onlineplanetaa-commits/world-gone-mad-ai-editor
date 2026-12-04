@@ -354,11 +354,21 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         story.pop("_published_ts", None)
     return stories[:limit], filtered
 
+YOUTUBE_QUERIES = {
+    "UFOs & unexplained": "UFO sighting unexplained lights eyewitness footage",
+    "Strange events & creatures": "strange creature unusual event eyewitness footage",
+    "Disasters & extreme events": "natural disaster extreme weather event footage",
+    "Wars & global events": "breaking world conflict event footage",
+    "Science & discoveries": "science discovery new research space discovery video",
+    "Mysteries & archaeology": "archaeology discovery ancient mystery excavation video",
+    "Paranormal": "paranormal encounter ghost sighting investigation video",
+}
+
 def search_youtube(category, period, gl, limit=5):
     api_key = os.environ.get("YOUTUBE_API_KEY", "").strip()
     if not api_key:
         return [], "YouTube API key is not configured in Render."
-    params = {"part": "snippet", "q": CATEGORIES.get(category, category), "type": "video", "order": "date",
+    params = {"part": "snippet", "q": YOUTUBE_QUERIES.get(category, category) + " -gaming -gameplay -GTA", "type": "video", "order": "date",
         "maxResults": min(10, max(3, limit)), "regionCode": gl, "key": api_key}
     if period == "Past 24 hours":
         params["publishedAfter"] = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds").replace("+00:00", "Z")
