@@ -507,6 +507,11 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             "nuforc.org" in publisher_key
             or "national ufo reporting center" in publisher_label
         )
+        # Google News sometimes wraps the same NUFORC report and exposes
+        # different publisher URLs across feeds. Normalize every variant
+        # to one key so the five-per-day cap cannot be bypassed.
+        if category == "UFOs & unexplained" and is_nuforc:
+            publisher_key = "nuforc.org"
         publisher_limit = 5 if category == "UFOs & unexplained" and is_nuforc else 3
         publication_day = published_dt.date().isoformat() if published_dt else "undated"
         publisher_day_key = (publisher_key, publication_day)
