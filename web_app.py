@@ -162,7 +162,7 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 </section>
 {% if daily_stories is not none %}
 <section class="panel"><h2>Today’s research shortlist</h2>
-<p class="muted">Top candidates found across all six topics in the past 24 hours. Ranking is based on recency and feed order, not AI verification.</p>
+<p class="muted">Top candidates found across all topics in the past 24 hours. Ranking is based on recency and feed order, not AI verification.</p>
 {% if daily_stories %}
 {% for s in daily_stories %}
 <article class="story"><h3>{{loop.index}}. {{s.title}}</h3><div class="meta">{{s.category}} · {{s.published}} · {{s.source}}{% if s.publisher_domain %} · {{s.publisher_domain}}{% endif %}</div>
@@ -330,9 +330,12 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         if not key or key in seen:
             continue
         seen.add(key)
+        published_ts = time.mktime(entry.published_parsed) if entry.get("published_parsed") else 0
         stories.append({"title": title, "link": link, "summary": summary, "published": entry.get("published", "Date unavailable"),
-            "source": source_name, "publisher_domain": source_domain, "feed_provider": provider})
-    stories.sort(key=lambda item: item.get("published", ""), reverse=True)
+            "source": source_name, "publisher_domain": source_domain, "feed_provider": provider, "_published_ts": published_ts})
+    stories.sort(key=lambda item: item.get("_published_ts", 0), reverse=True)
+    for story in stories:
+        story.pop("_published_ts", None)
     return stories[:limit], filtered
 
 def search_youtube(category, period, gl, limit=5):
@@ -393,67 +396,44 @@ def search():
     period = period if period in RANGES else "Past 24 hours"
     gl, hl = REGIONS[region]
     try:
-        stories, filtered_count = search_news_sources(category, CATEGORIES[category], gl, hl, period, limit)
+        news, filtered_count = search_news_sources(category, CATEGORIES[category], gl, hl, period, limit)
         videos, youtube_status = search_youtube(category, period, gl, min(10, limit))
-        seen = {re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip() for item in stories}
+        seen = {re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip() for item in news}
+        unique_videos = []
         for video in videos:
             key = re.sub(r"[^a-z0-9]+", " ", video["title"].lower()).strip()
             if key and key not in seen:
-                stories.append(video)
+                unique_videos.append(video)
                 seen.add(key)
+        combined = news[:max(0, limit - len(unique_videos))] + unique_videos[:limit]
         return render_page(category=category, region=region, period=period, limit=limit, searched=True,
-            stories=stories[:limit], filtered_count=filtered_count, youtube_status=youtube_status)
+            stories=combined[:limit], filtered_count=filtered_count, youtube_status=youtube_status)
     except Exception as exc:
         return render_page(category=category, region=region, period=period, limit=limit, searched=True,
             error="News search failed: " + str(exc)), 502
 
 @app.post("/daily")
 def daily_shortlist():
-    """Build an on-demand 24-hour shortlist across all editorial categories."""
+    """Build a broader 24-hour shortlist from multiple news feeds."""
     stories = []
     seen_titles = set()
     errors = []
     for category, terms in CATEGORIES.items():
-        query = " ".join(part for part in (terms, "when:1d", "-site:ua-stena.info",
-                         '-"GTA 6"', "-gaming", "-gameplay") if part)
-        url = "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=en&gl=US&ceid=US:en"
         try:
-            parsed = feedparser.parse(url)
-            if getattr(parsed, "bozo", False) and not parsed.entries:
-                errors.append(category)
-                continue
-            for entry in parsed.entries:
-                if not is_relevant_story(entry):
-                    continue
-                title = entry.get("title", "").strip()
-                key = " ".join(title.lower().split())
-                if not title or key in seen_titles:
+            candidates, _ = search_news_sources(category, terms, "US", "EN", "Past 24 hours", 4)
+            for item in candidates[:3]:
+                key = re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip()
+                if not key or key in seen_titles:
                     continue
                 seen_titles.add(key)
-                source_url = entry.get("source", {}).get("href", "") or entry.get("source", {}).get("url", "")
-                domain = urlparse(source_url).netloc.lower().removeprefix("www.")
-                published_ts = time.mktime(entry.published_parsed) if entry.get("published_parsed") else 0
-                stories.append({
-                    "title": title,
-                    "summary": entry.get("summary", ""),
-                    "published": entry.get("published", "Date unavailable"),
-                    "source": entry.get("source", {}).get("title", "Source not identified"),
-                    "publisher_domain": domain,
-                    "link": entry.get("link", ""),
-                    "category": category,
-                    "_published_ts": published_ts,
-                })
-        except Exception:
-            errors.append(category)
-    stories.sort(key=lambda item: item["_published_ts"], reverse=True)
+                item["category"] = category
+                stories.append(item)
+        except Exception as exc:
+            errors.append(category + ": " + type(exc).__name__)
+    stories.sort(key=lambda item: item.get("published", ""), reverse=True)
     shortlist = stories[:15]
-    for item in shortlist:
-        item.pop("_published_ts", None)
-    message = None
-    if errors:
-        message = "Some topic feeds could not be searched: " + ", ".join(errors) + ". The shortlist may be incomplete."
+    message = "Some category searches failed: " + ", ".join(errors) if errors else None
     return render_page(daily_stories=shortlist, error=message)
-
 
 @app.post("/research")
 def research():
