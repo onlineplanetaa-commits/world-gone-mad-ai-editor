@@ -403,8 +403,8 @@ SECTION_MATCH_TERMS = {
     "Paranormal": (
         "paranormal", "supernatural", "ghost", "haunting", "haunted",
         "witch", "occult", "cryptid", "cryptozool", "bigfoot", "sasquatch",
-        "mothman", "creature", "mysteries", "anomal", "fortean",
-        "spirituality", "ufo", "weird", "bizarre",
+        "mothman", "creature", "mystery", "mysteries", "anomal", "fortean",
+        "folklore", "unexplained", "dark-history", "spirituality", "ufo", "weird", "bizarre",
     ),
 }
 SECTION_SKIP_TERMS = (
@@ -553,6 +553,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         link = entry.get("link", "")
         source_obj = entry.get("source", {})
         source_name = source_obj.get("title", "Source not identified") if hasattr(source_obj, "get") else "Source not identified"
+        if source_name == "Source not identified" and provider.startswith("Publisher section RSS"):
+            source_name = provider
         source_url = source_obj.get("href", "") if hasattr(source_obj, "get") else ""
         source_domain = urlparse(source_url or link).netloc.lower().removeprefix("www.")
         text = (title + " " + summary).lower()
