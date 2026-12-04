@@ -384,6 +384,45 @@ def _fetch_search_feed(url, provider):
     except Exception:
         return provider, []
 
+# Curated publisher RSS feeds: direct ingestion in addition to news search.
+# Fixed endpoints only; no runtime site crawling or guessed-feed probing.
+DIRECT_TOPIC_FEEDS = {
+    "Paranormal": (
+        ("The Debrief RSS", "https://thedebrief.org/feed/"),
+        ("Mysterious Universe RSS", "https://mysteriousuniverse.org/feed/"),
+        ("Singular Fortean RSS", "https://singularfortean.com/feed/"),
+        ("Anomalist RSS", "https://www.anomalist.com/feed/"),
+        ("Unexplained Mysteries RSS", "https://www.unexplained-mysteries.com/news/rss/"),
+        ("Higgypop RSS", "https://www.higgypop.com/feed/"),
+        ("Phantoms and Monsters RSS", "https://www.phantomsandmonsters.com/feeds/posts/default?alt=rss"),
+    ),
+    "UFOs & unexplained": (
+        ("The Debrief RSS", "https://thedebrief.org/feed/"),
+        ("Mysterious Universe RSS", "https://mysteriousuniverse.org/feed/"),
+        ("Open Minds RSS", "https://www.openminds.tv/feed/"),
+        ("UFO of Interest RSS", "https://ufoofinterest.org/feed/"),
+    ),
+    "Strange events & creatures": (
+        ("Singular Fortean RSS", "https://singularfortean.com/feed/"),
+        ("Unexplained Mysteries RSS", "https://www.unexplained-mysteries.com/news/rss/"),
+        ("Phantoms and Monsters RSS", "https://www.phantomsandmonsters.com/feeds/posts/default?alt=rss"),
+        ("Live Science RSS", "https://www.livescience.com/feeds/all"),
+    ),
+}
+
+def _direct_topic_feed_entries(category):
+    """Fetch a small, fixed list of publisher RSS feeds without crawling websites."""
+    feeds = DIRECT_TOPIC_FEEDS.get(category, ())
+    if not feeds:
+        return []
+    collected = []
+    with ThreadPoolExecutor(max_workers=min(5, len(feeds))) as pool:
+        futures = [pool.submit(_fetch_search_feed, url, label) for label, url in feeds]
+        for future in as_completed(futures):
+            provider, entries = future.result()
+            collected.extend((entry, provider) for entry in entries)
+    return collected
+
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
     exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -site:target.com -site:walmart.com -site:amazon.com -site:ebay.com -site:etsy.com -site:zoro.com -site:partswarehouse.com -site:homedepot.com -site:lowes.com -site:bestbuy.com -site:aliexpress.com -site:temu.com -site:wayfair.com -site:roku.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame -"for sale" -"buy now" -"stock price" -"appliance parts"'
@@ -452,7 +491,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         specialist_query = " ".join(x for x in (terms, time_filter, site_clause, exclude) if x)
         specialist_url = "https://news.google.com/rss/search?q=" + quote_plus(specialist_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
         feeds.append((specialist_url, "Specialist publishers " + str(group_index // 5 + 1)))
-    combined = []
+    # Direct publisher RSS feeds supplement aggregator keyword results.
+    combined = _direct_topic_feed_entries(category)
     with ThreadPoolExecutor(max_workers=min(10, len(feeds))) as pool:
         futures = [pool.submit(_fetch_search_feed, url, provider) for url, provider in feeds]
         for future in as_completed(futures):
