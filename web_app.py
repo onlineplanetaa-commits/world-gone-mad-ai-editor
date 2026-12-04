@@ -36,7 +36,13 @@ RANGES = {"Past 24 hours": "when:1d", "Past week": "when:7d", "Any time": ""}
 
 # Keep the Telegram channel independent from the user's website and remove
 # obvious gaming/entertainment noise from real-world research results.
-EXCLUDED_DOMAINS = ("ua-stena.info", "facebook.com", "fb.com", "instagram.com", "tiktok.com")
+# Exclude social networks as publishers, including results relayed through news aggregators.
+SOCIAL_DOMAINS = (
+    "facebook.com", "fb.com", "instagram.com", "tiktok.com", "x.com", "twitter.com",
+    "t.co", "threads.net", "reddit.com", "pinterest.com", "linkedin.com",
+    "snapchat.com", "tumblr.com",
+)
+EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS
 NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
@@ -48,22 +54,33 @@ NOISE_TERMS = (
 )
 
 def is_relevant_story(entry):
-    title = entry.get("title", "")
-    summary = entry.get("summary", "")
-    link = entry.get("link", "")
+    title = str(entry.get("title", "") or "")
+    summary = str(entry.get("summary", "") or "")
+    link = str(entry.get("link", "") or "")
     source_obj = entry.get("source", {})
-    source = source_obj.get("title", "") if hasattr(source_obj, "get") else ""
-    source_url = source_obj.get("href", "") if hasattr(source_obj, "get") else ""
-    text = " ".join((title, summary, source, source_url, link)).lower()
-    host = (urlparse(source_url or link).hostname or "").lower()
-    if any(host == domain or host.endswith("." + domain) or domain in text for domain in EXCLUDED_DOMAINS):
+    source = str(source_obj.get("title", "") or "") if hasattr(source_obj, "get") else ""
+    source_url = str(source_obj.get("href", "") or "") if hasattr(source_obj, "get") else ""
+
+    # Aggregators can wrap the original publisher URL; inspect both URLs.
+    for candidate in (source_url, link):
+        try:
+            host = (urlparse(candidate).hostname or "").lower().removeprefix("www.")
+        except Exception:
+            host = ""
+        if host and any(host == domain or host.endswith("." + domain) for domain in EXCLUDED_DOMAINS):
+            return False
+
+    # RSS may omit source.href and expose the social platform only in its label/headline.
+    publisher_text = (source + " " + title).lower()
+    social_names = (
+        "facebook", "instagram", "tiktok", "twitter", "x.com", "threads",
+        "reddit", "pinterest", "linkedin", "snapchat", "tumblr",
+    )
+    if any(name in publisher_text for name in social_names):
         return False
-    if any(term in text for term in NOISE_TERMS):
-        return False
-    # Social-network posts are poor primary sources for the research feed.
-    if any(domain in host for domain in ("facebook.com", "fb.com", "instagram.com", "tiktok.com")):
-        return False
-    if any(name in source.lower() for name in ("facebook", "instagram", "tiktok")):
+
+    combined_text = " ".join((title, summary, source, source_url, link)).lower()
+    if any(term in combined_text for term in NOISE_TERMS):
         return False
     return True
 
@@ -308,14 +325,14 @@ def _fetch_search_feed(url, provider):
 
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
-    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -"GTA 6" -"GTA VI" -gaming -gameplay'
+    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -"GTA 6" -"GTA VI" -gaming -gameplay'
     base_query = " ".join(x for x in (terms, time_filter, exclude) if x)
     domains = SPECIALIST_DOMAINS.get(category, ())
     site_clause = "(" + " OR ".join("site:" + domain for domain in domains) + ")"
     specialist_query = " ".join(x for x in (terms, time_filter, site_clause, exclude) if x)
     rambler_query = " ".join(x for x in (terms, time_filter, "(site:rambler.ru OR site:news.rambler.ru)", exclude) if x)
     google = "https://news.google.com/rss/search?q=" + quote_plus(base_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
-    bing = "https://www.bing.com/news/search?q=" + quote_plus(terms + " " + time_filter + " -site:ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -gaming") + "&format=rss&setlang=en-us"
+    bing = "https://www.bing.com/news/search?q=" + quote_plus(terms + " " + time_filter + " -site:ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -gaming") + "&format=rss&setlang=en-us"
     specialist = "https://news.google.com/rss/search?q=" + quote_plus(specialist_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     feeds = [(google, "Google News"), (bing, "Bing News"), (specialist, "Specialist publishers"), (rambler, "Rambler-indexed results"),
@@ -550,8 +567,8 @@ def research():
     words = [word for word in clean_title.split() if len(word) > 3 and word.lower() not in stop_words]
     broad_query = " ".join(words[:8]) if words else clean_title
     queries = [
-        '"' + clean_title + '" -site:ua-stena.info',
-        broad_query + " -site:ua-stena.info",
+        '"' + clean_title + '" -site:ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com',
+        broad_query + " -site:ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com",
     ]
     try:
         results = []
