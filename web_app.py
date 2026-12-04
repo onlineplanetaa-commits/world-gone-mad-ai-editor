@@ -23,7 +23,7 @@ CATEGORIES = {
     "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire OR battlefield OR defense)',
     "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists OR study)',
     "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins" OR excavation)',
-    "Paranormal": '(paranormal OR ghost OR ghosts OR haunting OR poltergeist OR apparition OR witch OR witchcraft OR cryptid OR cryptids OR Bigfoot OR Sasquatch OR Mothman OR demon OR "haunted house" OR "paranormal investigation" OR "unexplained phenomena")',
+    "Paranormal": '("paranormal investigation" OR "ghost sighting" OR "reported haunting" OR poltergeist OR apparition OR "unexplained encounter" OR "cryptid sighting" OR cryptozoology OR Bigfoot OR Sasquatch OR Mothman OR "lake monster" OR "sea monster" OR "paranormal evidence" OR "supernatural encounter" OR "haunted location" OR "paranormal research" OR "paranormal study" OR "mysterious creature")',
 }
 REGIONS = {
     "Worldwide": ("US", "EN"),
@@ -432,11 +432,12 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             'shipwreck discovery OR ancient ruins OR archaeological discovery',
         ),
         "Paranormal": (
-            'ghost sighting OR haunting OR poltergeist OR apparition',
-            'witch OR witches OR witchcraft OR occult history OR alleged witchcraft case',
-            'cryptid OR cryptids OR Bigfoot OR Sasquatch OR Mothman OR werewolf OR "lake monster"',
-            '"paranormal investigation" OR "unexplained encounter" OR "haunted location"',
-            '"ghost caught on camera" OR "reported haunting" OR "paranormal evidence"',
+            '"ghost sighting" OR "reported haunting" OR poltergeist OR apparition',
+            '"paranormal investigation" OR "unexplained encounter" OR "paranormal evidence"',
+            '"cryptid sighting" OR cryptozoology OR Bigfoot investigation OR Sasquatch sighting OR Mothman sighting',
+            '"mysterious creature sighting" OR "unknown animal" OR "lake monster" OR "sea monster"',
+            '"paranormal research" OR "paranormal study" OR "unexplained phenomena investigation"',
+            '"historical cryptid" OR "folklore creature" OR "local legend" investigation',
         ),
     }
     for query_index, focused in enumerate(focused_queries_by_category.get(category, ()), 1):
@@ -485,9 +486,51 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "призрак", "привидение", "ведьма", "ведьмы", "колдовство", "криптид",
                 "полтергейст", "паранормальное явление", "паранормальное расследование",
             )
-            # Paranormal searches need stronger editorial intent: keyword matches
-            # in sports, products, event listings, pop culture and generic guides
-            # are not news reports about unexplained events.
+            # Require an actual report, investigation, research item or documented
+            # folklore story. A loose mention of ghosts/witches is not enough.
+            # Reject entertainment, products, listings and generic keyword pages
+            # using headline-level signals so summary text cannot rescue them.
+            title_lower = title.lower()
+            paranormal_title_noise = (
+                "a ghost story", "ghost story for christmas", "film review", "movie review",
+                "book review", "theatre review", "theater review", "stage production",
+                "tv series", "television series", "paranormal activity", "selling sunset",
+                "how jason bateman", "eastenders", "actor", "actress", "celebrity",
+                "game on steam", "on steam", "save %", "magnet", "sushi", "brewery",
+                "brewing", "album", "spotify", "witch hunts", "witchcraft claims",
+                "blog", "event", "tickets", "evening connecting", "explore the paranormal",
+                "paranormal investigation -", "investigation -", "stamp collection",
+                "new arrivals", "toggle switch", "replacement", "for sale",
+            )
+            paranormal_event_noise = (
+                "eventbrite", "buy tickets", "tickets available", "book now",
+                "register now", "what's on", "whats on", "museum event",
+                "guided tour", "walking tour", "tourism", "destination salem",
+            )
+            paranormal_non_editorial_domains = (
+                "maps.google.com", "google.com", "steamcommunity.com", "steampowered.com",
+                "spotify.com", "diamondartclub.com", "gaitcenter.com", "providersearch.com",
+                "castawaycaye.com", "highlandbrewing.com", "alpha.northernminer.com",
+                "salem.org", "museumsandgalleries.leeds.gov.uk",
+            )
+            paranormal_editorial_signals = (
+                "sighting", "sighted", "investigation", "investigated", "investigators",
+                "evidence", "footage", "encounter", "reported", "report", "research",
+                "study", "scientist", "researcher", "discovery", "cryptid", "cryptozoology",
+                "folklore", "legend", "historical", "unexplained", "apparition",
+                "poltergeist", "haunting", "paranormal technologies",
+            )
+            entry_host = ""
+            try:
+                entry_host = (urlparse(source_url or link).hostname or "").lower().removeprefix("www.")
+            except Exception:
+                pass
+            if (any(term in title_lower for term in paranormal_title_noise)
+                    or any(term in (title_lower + " " + text) for term in paranormal_event_noise)
+                    or any(entry_host == domain or entry_host.endswith("." + domain) for domain in paranormal_non_editorial_domains)
+                    or not any(signal in (title_lower + " " + text) for signal in paranormal_editorial_signals)):
+                filtered += 1
+                continue
             entertainment_noise = (
                 "film", "movie", "actress", "actor", "filming", "audiobook", "hörbuch",
                 "novel", "fiction", "book review", "bookstore", "bookseller", "video game",
