@@ -384,90 +384,6 @@ def _fetch_search_feed(url, provider):
     except Exception:
         return provider, []
 
-
-# Discover category-specific RSS feeds from publishers' own section pages.
-CATEGORY_SECTION_SITES = {
-    "Paranormal": (
-        ("spookyisles.com", "https://www.spookyisles.com/"),
-        ("phantomsandmonsters.com", "https://phantomsandmonsters.com/"),
-        ("ghosttheory.com", "https://ghosttheory.com/"),
-        ("anomalist.com", "https://www.anomalist.com/"),
-        ("dailygrail.com", "https://www.dailygrail.com/"),
-        ("cryptomundo.com", "https://cryptomundo.com/"),
-        ("cryptozoologynews.com", "https://cryptozoologynews.com/"),
-        ("higgypop.com", "https://www.higgypop.com/"),
-        ("coasttocoastam.com", "https://www.coasttocoastam.com/pages/rss/"),
-    ),
-}
-SECTION_MATCH_TERMS = {
-    "Paranormal": (
-        "paranormal", "supernatural", "ghost", "haunting", "haunted",
-        "witch", "occult", "cryptid", "cryptozool", "bigfoot", "sasquatch",
-        "mothman", "creature", "mystery", "mysteries", "anomal", "fortean",
-        "folklore", "unexplained", "dark-history", "spirituality", "ufo", "weird", "bizarre",
-    ),
-}
-SECTION_SKIP_TERMS = (
-    "shop", "store", "book", "merch", "ticket", "tour", "podcast",
-    "radio", "video", "film", "movie", "review", "advert", "donate",
-    "subscribe", "contact", "about", "login", "account",
-)
-
-def _discover_category_section_feeds(category):
-    """Find RSS endpoints for matching topic links on specialist publishers."""
-    sites = CATEGORY_SECTION_SITES.get(category, ())
-    match_terms = SECTION_MATCH_TERMS.get(category, ())
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/2.1)"}
-    found = {}
-
-    def fetch_index(site):
-        domain, index_url = site
-        try:
-            response = requests.get(index_url, headers=headers, timeout=5)
-            response.raise_for_status()
-            return domain, index_url, BeautifulSoup(response.text[:1200000], "html.parser")
-        except Exception:
-            return domain, index_url, None
-
-    # Fetch publisher indexes concurrently; never crawl whole sites.
-    with ThreadPoolExecutor(max_workers=min(9, max(1, len(sites)))) as pool:
-        indexes = list(pool.map(fetch_index, sites))
-
-    for domain, index_url, soup in indexes:
-        if soup is None:
-            continue
-        matching_sections = []
-        for anchor in soup.find_all("a", href=True):
-            href = urljoin(index_url, anchor["href"])
-            parsed = urlparse(href)
-            host = (parsed.hostname or "").lower().removeprefix("www.")
-            label = (anchor.get_text(" ", strip=True) + " " + href).lower()
-            if host != domain and not host.endswith("." + domain):
-                continue
-            if not any(term in label for term in match_terms):
-                continue
-            if any(term in label for term in SECTION_SKIP_TERMS):
-                continue
-            if parsed.path in ("", "/") or len(parsed.path.strip("/")) < 3:
-                continue
-            if href not in matching_sections:
-                matching_sections.append(href)
-            if len(matching_sections) >= 4:
-                break
-
-        # Generate feed endpoints only from discovered matching section URLs.
-        # The normal feed parser below validates whether each endpoint is RSS.
-        for section_url in matching_sections:
-            candidates = (
-                section_url.rstrip("/") + "/feed/",
-                section_url.rstrip("/") + "/feed",
-                section_url.rstrip("/") + "?feed=rss2",
-                section_url.rstrip("/") + "/rss/",
-            )
-            for feed_url in candidates:
-                found.setdefault(feed_url, "Publisher section RSS · " + domain)
-    return list(found.items())
-
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
     exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -site:target.com -site:walmart.com -site:amazon.com -site:ebay.com -site:etsy.com -site:zoro.com -site:partswarehouse.com -site:homedepot.com -site:lowes.com -site:bestbuy.com -site:aliexpress.com -site:temu.com -site:wayfair.com -site:roku.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame -"for sale" -"buy now" -"stock price" -"appliance parts"'
@@ -480,8 +396,6 @@ def search_news_sources(category, terms, gl, hl, period, limit):
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     feeds = [(google, "Google News"), (bing, "Bing News"), (rambler, "Rambler-indexed results"),
         ("https://news.rambler.ru/rss/head/?limit=100", "Rambler RSS")]
-    # Add publisher-owned feeds discovered from matching topic/category pages.
-    feeds.extend(_discover_category_section_feeds(category))
     # Category-specific editorial queries prevent one broad keyword search
     # from dominating results. Every category gets multiple focused Google News
     # RSS searches in addition to the general query and publisher-domain searches.
@@ -553,8 +467,6 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         link = entry.get("link", "")
         source_obj = entry.get("source", {})
         source_name = source_obj.get("title", "Source not identified") if hasattr(source_obj, "get") else "Source not identified"
-        if source_name == "Source not identified" and provider.startswith("Publisher section RSS"):
-            source_name = provider
         source_url = source_obj.get("href", "") if hasattr(source_obj, "get") else ""
         source_domain = urlparse(source_url or link).netloc.lower().removeprefix("www.")
         text = (title + " " + summary).lower()
