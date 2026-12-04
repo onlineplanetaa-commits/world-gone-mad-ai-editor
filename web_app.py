@@ -553,6 +553,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "wants to buy", "house on", "exclusively to", "takes on",
                 "how to", "when will witch hunts",
                 "is there any chance", "crew socks", "iron-on patches",
+                "creature legends", "cryptid legends", "cryptids and creature",
+                "cryptids: ", "cryptid: ", "from the ",
                 "embroidered patches", "squeeze toy", "travel trailer",
                 "bagged 2014 ram", "ram 3500 dually", "review:",
             )
