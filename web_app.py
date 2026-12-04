@@ -51,7 +51,24 @@ GAMING_DOMAINS = (
     "cosmichearthgames.com", "gamespot.com", "ign.com", "kotaku.com",
     "polygon.com", "pcgamer.com", "eurogamer.net", "gameinformer.com",
 )
-EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS + VIDEO_DOMAINS + GAMING_DOMAINS
+# Shopping/catalogue sites are not editorial sources, even when product names
+# contain UFO/UAP keywords.
+RETAIL_DOMAINS = (
+    "target.com", "walmart.com", "amazon.com", "ebay.com", "etsy.com",
+    "zoro.com", "partswarehouse.com", "homedepot.com", "lowes.com",
+    "bestbuy.com", "aliexpress.com", "temu.com", "wayfair.com",
+)
+ENTERTAINMENT_DOMAINS = ("roku.com",)
+EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS + VIDEO_DOMAINS + GAMING_DOMAINS + RETAIL_DOMAINS + ENTERTAINMENT_DOMAINS
+PRODUCT_NOISE_TERMS = (
+    "crew sweatshirt", "hoodie", "t-shirt", "t shirt", "book light",
+    "high bay", "led fixture", "non dimmable", "dimmable", "lumens",
+    "appliance parts", "parts and accessories", "replacement part",
+    "replacement parts", "spare part", "spare parts", "magnetron",
+    "defrost timer", "burner head", "dryer belt", "thermo fuse",
+    "surface element", "stock price", "stock quote", "call option",
+    "put option", "price & history", "buy now", "add to cart",
+)
 NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
@@ -86,6 +103,20 @@ def is_relevant_story(entry):
 
     # RSS may omit source.href and expose a platform only in its label/headline.
     publisher_text = (source + " " + title + " " + summary).lower()
+    # Finance subdomains and streaming catalogues are not reporting sources.
+    if any(token in host for host in ("finance.yahoo.", "ca.finance.yahoo.")):
+        return False
+    if any(term in publisher_text for term in PRODUCT_NOISE_TERMS):
+        return False
+    # Product listings often pass topic matching because their product name
+    # contains "UFO", "UAP" or "alien". Reject commerce language and SKU-like titles.
+    commerce_signals = (
+        " in stock", " free shipping", " sale price", " shop now",
+        " product details", " product page", " sku ", "model #",
+        "part #", "item #", " 200w ", "120-277v", "130lm/w",
+    )
+    if any(term in (" " + publisher_text + " ") for term in commerce_signals):
+        return False
     platform_names = (
         "facebook", "instagram", "tiktok", "twitter", "x.com", "threads",
         "reddit", "pinterest", "linkedin", "snapchat", "tumblr",
@@ -349,7 +380,7 @@ def _fetch_search_feed(url, provider):
 
 def search_news_sources(category, terms, gl, hl, period, limit):
     time_filter = RANGES[period]
-    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame'
+    exclude = '-site:ua-stena.info -site:www.ua-stena.info -site:facebook.com -site:fb.com -site:instagram.com -site:tiktok.com -site:x.com -site:twitter.com -site:threads.net -site:reddit.com -site:pinterest.com -site:linkedin.com -site:snapchat.com -site:tumblr.com -site:youtube.com -site:youtu.be -site:vimeo.com -site:dailymotion.com -site:twitch.tv -site:rumble.com -site:cosmichearthgames.com -site:target.com -site:walmart.com -site:amazon.com -site:ebay.com -site:etsy.com -site:zoro.com -site:partswarehouse.com -site:homedepot.com -site:lowes.com -site:bestbuy.com -site:aliexpress.com -site:temu.com -site:wayfair.com -site:roku.com -"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -videogame -"for sale" -"buy now" -"stock price" -"appliance parts"'
     base_query = " ".join(x for x in (terms, time_filter, exclude) if x)
     domains = SPECIALIST_DOMAINS.get(category, ())
     google = "https://news.google.com/rss/search?q=" + quote_plus(base_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
