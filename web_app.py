@@ -404,15 +404,11 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             '"UAP investigation" OR "UAP report"',
             '"unidentified anomalous phenomena" OR "unidentified aerial phenomena"',
             '"Pentagon UFO" OR "UFO disclosure"',
-            '"UFO research" OR "UAP research"',
-            '"mysterious object" aircraft radar pilot',
         )
         for query_index, focused in enumerate(focused_queries, 1):
             focused_query = " ".join(x for x in (focused, time_filter, exclude) if x)
             focused_google = "https://news.google.com/rss/search?q=" + quote_plus(focused_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
-            focused_bing = "https://www.bing.com/news/search?q=" + quote_plus(focused_query) + "&format=rss&setlang=en-us"
             feeds.append((focused_google, "Google News focused " + str(query_index)))
-            feeds.append((focused_bing, "Bing News focused " + str(query_index)))
     # Search specialist and mainstream publishers in small domain groups so
     # Google News does not silently drop sources from an oversized site: query.
     for group_index in range(0, len(domains), 5):
