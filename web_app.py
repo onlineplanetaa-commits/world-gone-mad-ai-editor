@@ -47,10 +47,12 @@ def is_relevant_story(entry):
     title = entry.get("title", "")
     summary = entry.get("summary", "")
     link = entry.get("link", "")
-    source = entry.get("source", {}).get("title", "")
-    text = " ".join((title, summary, source, link)).lower()
-    host = urlparse(link).netloc.lower()
-    if any(domain in host or domain in source.lower() for domain in EXCLUDED_DOMAINS):
+    source_obj = entry.get("source", {})
+    source = source_obj.get("title", "") if hasattr(source_obj, "get") else ""
+    source_url = source_obj.get("href", "") if hasattr(source_obj, "get") else ""
+    text = " ".join((title, summary, source, source_url, link)).lower()
+    host = (urlparse(source_url or link).hostname or "").lower()
+    if any(host == domain or host.endswith("." + domain) or domain in text for domain in EXCLUDED_DOMAINS):
         return False
     if any(term in text for term in NOISE_TERMS):
         return False
