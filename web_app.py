@@ -367,7 +367,7 @@ CATEGORY_SIGNALS_RU = {
     "Paranormal": ("паранорм", "призрак", "привидение", "полтергейст", "сверхъестественный", "проклятый", "призрачный"),
 }
 SPECIALIST_DOMAINS = {
-    "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com", "ufoofinterest.org", "uapedia.com", "openminds.tv", "enigmalabs.io", "nuforc.org", "nasa.gov", "scientificamerican.com", "newsweek.com", "livescience.com"),
+    "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com", "ufoofinterest.org", "uapedia.com", "openminds.tv", "enigmalabs.io", "nuforc.org", "nasa.gov", "scientificamerican.com", "newsweek.com", "livescience.com", "dailymail.co.uk", "scmp.com", "newsnationnow.com", "thewalrus.ca", "theguardian.com", "cnn.com", "nbcnews.com", "abcnews.go.com", "cbsnews.com", "foxnews.com", "independent.co.uk", "telegraph.co.uk", "nytimes.com", "washingtonpost.com", "apnews.com", "reuters.com", "sky.com", "npr.org", "dw.com", "france24.com", "aljazeera.com", "thehill.com", "politico.com", "bbc.com", "bbc.co.uk"),
     "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com", "singularfortean.com", "discoverwildlife.com", "mongabay.com", "earth.com", "sciencealert.com", "newscientist.com", "smithsonianmag.com", "abc.net.au", "bbc.com"),
     "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org", "reliefweb.int", "weather.com", "accuweather.com", "theguardian.com", "aljazeera.com", "npr.org", "abcnews.go.com"),
     "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com", "cnn.com", "aljazeera.com", "dw.com", "france24.com", "abcnews.go.com", "npr.org", "politico.com", "defensenews.com", "breakingdefense.com", "kyivindependent.com", "ukrinform.net"),
@@ -396,8 +396,25 @@ def search_news_sources(category, terms, gl, hl, period, limit):
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     feeds = [(google, "Google News"), (bing, "Bing News"), (rambler, "Rambler-indexed results"),
         ("https://news.rambler.ru/rss/head/?limit=100", "Rambler RSS")]
-    # Search specialist publishers in several smaller groups so search engines
-    # do not drop domains from an oversized site: query.
+    # Broad UFO/UAP queries are not enough: acronym matches can crowd out
+    # actual reporting. Run several editorially meaningful searches in parallel.
+    if category == "UFOs & unexplained":
+        focused_queries = (
+            '"UFO sighting" OR "UFO sightings"',
+            '"UAP investigation" OR "UAP report"',
+            '"unidentified anomalous phenomena" OR "unidentified aerial phenomena"',
+            '"Pentagon UFO" OR "UFO disclosure"',
+            '"UFO research" OR "UAP research"',
+            '"mysterious object" aircraft radar pilot',
+        )
+        for query_index, focused in enumerate(focused_queries, 1):
+            focused_query = " ".join(x for x in (focused, time_filter, exclude) if x)
+            focused_google = "https://news.google.com/rss/search?q=" + quote_plus(focused_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
+            focused_bing = "https://www.bing.com/news/search?q=" + quote_plus(focused_query) + "&format=rss&setlang=en-us"
+            feeds.append((focused_google, "Google News focused " + str(query_index)))
+            feeds.append((focused_bing, "Bing News focused " + str(query_index)))
+    # Search specialist and mainstream publishers in small domain groups so
+    # Google News does not silently drop sources from an oversized site: query.
     for group_index in range(0, len(domains), 5):
         group = domains[group_index:group_index + 5]
         site_clause = "(" + " OR ".join("site:" + domain for domain in group) + ")"
