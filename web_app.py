@@ -269,7 +269,15 @@ CATEGORY_SIGNALS = {
     "Wars & global events": ("war", "conflict", "missile", "military", "geopolitical", "airstrike", "invasion", "ceasefire", "attack", "drone", "troops"),
     "Science & discoveries": ("discovery", "breakthrough", "research", "scientist", "study", "space", "astronomy", "nasa", "new species", "fossil", "experiment"),
     "Mysteries & archaeology": ("archaeolog", "ancient", "tomb", "lost city", "artifact", "mystery", "ruins", "excavation", "shipwreck", "historical"),
-    "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "medium"),
+    "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "medium", "призрак", "привидение", "полтергейст", "паранорм"),
+}
+CATEGORY_SIGNALS_RU = {
+    "UFOs & unexplained": ("нло", "неопознанный объект", "неопознанный летающий", "аномальный свет", "странные огни", "светящийся объект"),
+    "Strange events & creatures": ("существо", "чудовище", "монстр", "зверь", "странное происшествие", "необычное явление", "криптид"),
+    "Disasters & extreme events": ("землетрясение", "извержение", "наводнение", "пожар", "ураган", "торнадо", "цунами", "оползень", "катастрофа", "метеорит"),
+    "Science & discoveries": ("открытие", "учёные", "ученые", "исследование", "наука", "новый вид", "ископаемое", "космос"),
+    "Mysteries & archaeology": ("археология", "древний", "гробница", "артефакт", "загадка", "руины", "раскопки", "кораблекрушение"),
+    "Paranormal": ("паранорм", "призрак", "привидение", "полтергейст", "сверхъестественный", "проклятый", "призрачный"),
 }
 SPECIALIST_DOMAINS = {
     "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com"),
@@ -301,7 +309,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
     bing = "https://www.bing.com/news/search?q=" + quote_plus(terms + " " + time_filter + " -site:ua-stena.info -gaming") + "&format=rss&setlang=en-us"
     specialist = "https://news.google.com/rss/search?q=" + quote_plus(specialist_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
-    feeds = [(google, "Google News"), (bing, "Bing News"), (specialist, "Specialist publishers"), (rambler, "Rambler-indexed results")]
+    feeds = [(google, "Google News"), (bing, "Bing News"), (specialist, "Specialist publishers"), (rambler, "Rambler-indexed results"),
+        ("https://news.rambler.ru/rss/head/?limit=100", "Rambler RSS")]
     combined = []
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [pool.submit(_fetch_search_feed, url, provider) for url, provider in feeds]
@@ -323,9 +332,16 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         if not title or not link or not is_relevant_story(entry) or "ua-stena.info" in (link + " " + source_url + " " + source_domain).lower():
             filtered += 1
             continue
-        if signals and not any(signal in text for signal in signals):
+        signals_ru = CATEGORY_SIGNALS_RU.get(category, ())
+        if signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
             filtered += 1
             continue
+        if period != "Any time" and entry.get("published_parsed"):
+            age_hours = (time.time() - time.mktime(entry.published_parsed)) / 3600
+            max_hours = 24 if period == "Past 24 hours" else 168
+            if age_hours > max_hours or age_hours < -2:
+                filtered += 1
+                continue
         key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
         if not key or key in seen:
             continue
