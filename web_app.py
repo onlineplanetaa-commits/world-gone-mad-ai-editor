@@ -414,64 +414,58 @@ SECTION_SKIP_TERMS = (
 )
 
 def _discover_category_section_feeds(category):
-    """Return RSS/Atom feeds exposed by matching publisher topic sections."""
-    found = {}
+    """Find RSS endpoints for matching topic links on specialist publishers."""
     sites = CATEGORY_SECTION_SITES.get(category, ())
     match_terms = SECTION_MATCH_TERMS.get(category, ())
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/2.1)", "Accept": "text/html,application/rss+xml,application/atom+xml"}
-    for domain, index_url in sites:
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/2.1)"}
+    found = {}
+
+    def fetch_index(site):
+        domain, index_url = site
         try:
-            response = requests.get(index_url, headers=headers, timeout=7)
+            response = requests.get(index_url, headers=headers, timeout=5)
             response.raise_for_status()
-            soup = BeautifulSoup(response.text[:1500000], "html.parser")
-            candidates = []
-            for link_tag in soup.find_all("link", href=True):
-                rel = " ".join(link_tag.get("rel", [])).lower()
-                typ = str(link_tag.get("type", "")).lower()
-                label = (str(link_tag.get("title", "")) + " " + str(link_tag.get("href", ""))).lower()
-                if ("alternate" in rel and ("rss" in typ or "atom" in typ)
-                        and any(term in label for term in match_terms)
-                        and not any(term in label for term in SECTION_SKIP_TERMS)):
-                    candidates.append((urljoin(index_url, link_tag["href"]), domain))
-            for anchor in soup.find_all("a", href=True):
-                href = urljoin(index_url, anchor["href"])
-                parsed = urlparse(href)
-                host = (parsed.hostname or "").lower().removeprefix("www.")
-                label = (anchor.get_text(" ", strip=True) + " " + href).lower()
-                if host != domain and not host.endswith("." + domain):
-                    continue
-                if not any(term in label for term in match_terms):
-                    continue
-                if any(term in label for term in SECTION_SKIP_TERMS):
-                    continue
-                if parsed.path in ("", "/") or len(parsed.path.strip("/")) < 3:
-                    continue
-                candidates.append((href, domain))
-            for section_url, site_domain in candidates[:12]:
-                try:
-                    section_response = requests.get(section_url, headers=headers, timeout=6)
-                    section_response.raise_for_status()
-                    section_soup = BeautifulSoup(section_response.text[:1000000], "html.parser")
-                    feed_urls = []
-                    for link_tag in section_soup.find_all("link", href=True):
-                        rel = " ".join(link_tag.get("rel", [])).lower()
-                        typ = str(link_tag.get("type", "")).lower()
-                        if "alternate" in rel and ("rss" in typ or "atom" in typ):
-                            feed_urls.append(urljoin(section_url, link_tag["href"]))
-                    parsed_section = urlparse(section_url)
-                    if parsed_section.path.rstrip("/"):
-                        feed_urls.extend((
-                            section_url.rstrip("/") + "/feed/",
-                            section_url.rstrip("/") + "/feed",
-                            section_url.rstrip("/") + "?feed=rss2",
-                        ))
-                    for feed_url in feed_urls:
-                        if feed_url not in found:
-                            found[feed_url] = "Section RSS · " + site_domain
-                except Exception:
-                    continue
+            return domain, index_url, BeautifulSoup(response.text[:1200000], "html.parser")
         except Exception:
+            return domain, index_url, None
+
+    # Fetch publisher indexes concurrently; never crawl whole sites.
+    with ThreadPoolExecutor(max_workers=min(9, max(1, len(sites)))) as pool:
+        indexes = list(pool.map(fetch_index, sites))
+
+    for domain, index_url, soup in indexes:
+        if soup is None:
             continue
+        matching_sections = []
+        for anchor in soup.find_all("a", href=True):
+            href = urljoin(index_url, anchor["href"])
+            parsed = urlparse(href)
+            host = (parsed.hostname or "").lower().removeprefix("www.")
+            label = (anchor.get_text(" ", strip=True) + " " + href).lower()
+            if host != domain and not host.endswith("." + domain):
+                continue
+            if not any(term in label for term in match_terms):
+                continue
+            if any(term in label for term in SECTION_SKIP_TERMS):
+                continue
+            if parsed.path in ("", "/") or len(parsed.path.strip("/")) < 3:
+                continue
+            if href not in matching_sections:
+                matching_sections.append(href)
+            if len(matching_sections) >= 4:
+                break
+
+        # Generate feed endpoints only from discovered matching section URLs.
+        # The normal feed parser below validates whether each endpoint is RSS.
+        for section_url in matching_sections:
+            candidates = (
+                section_url.rstrip("/") + "/feed/",
+                section_url.rstrip("/") + "/feed",
+                section_url.rstrip("/") + "?feed=rss2",
+                section_url.rstrip("/") + "/rss/",
+            )
+            for feed_url in candidates:
+                found.setdefault(feed_url, "Publisher section RSS · " + domain)
     return list(found.items())
 
 def search_news_sources(category, terms, gl, hl, period, limit):
