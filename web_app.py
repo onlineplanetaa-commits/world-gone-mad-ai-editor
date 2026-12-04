@@ -175,7 +175,7 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 {% if searched %}
 <section><h2>Research results: {{category}}</h2>
 {% if stories %}
-<p class="muted">Search combines Google News, Bing News, specialist publisher queries and Rambler-indexed results. ua-stena.info is excluded. {% if filtered_count %}{{filtered_count}} irrelevant results were skipped.{% endif %} Verify event dates, evidence and independent coverage.</p>{% if youtube_status %}<div class="notice warn">{{youtube_status}} You can still open <a href="https://www.youtube.com/results?search_query={{category|urlencode}}" target="_blank" rel="noopener noreferrer">YouTube search for this topic</a>.</div>{% endif %}
+<p class="muted">Search combines Google News, Bing News, specialist publisher queries, Rambler-indexed results and Rambler RSS. ua-stena.info is excluded. {% if filtered_count %}{{filtered_count}} irrelevant results were skipped.{% endif %} Verify event dates, evidence and independent coverage.</p>{% if youtube_status %}<div class="notice warn">{{youtube_status}} You can still open <a href="https://www.youtube.com/results?search_query={{category|urlencode}}" target="_blank" rel="noopener noreferrer">YouTube search for this topic</a>.</div>{% endif %}
 {% for s in stories %}
 <article class="story">{% if s.thumbnail %}<p><a href="{{s.link}}" target="_blank" rel="noopener noreferrer"><img src="{{s.thumbnail}}" alt="" style="max-width:100%;height:auto;border-radius:6px"></a></p>{% endif %}<h3>{{loop.index}}. {{s.title}}</h3>
 <p>{{s.summary|striptags|truncate(500)}}</p>
@@ -336,12 +336,16 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         if signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
             filtered += 1
             continue
-        if period != "Any time" and entry.get("published_parsed"):
-            age_hours = (time.time() - time.mktime(entry.published_parsed)) / 3600
-            max_hours = 24 if period == "Past 24 hours" else 168
-            if age_hours > max_hours or age_hours < -2:
+        if period != "Any time":
+            if not entry.get("published_parsed") and provider == "Rambler RSS":
                 filtered += 1
                 continue
+            if entry.get("published_parsed"):
+                age_hours = (time.time() - time.mktime(entry.published_parsed)) / 3600
+                max_hours = 24 if period == "Past 24 hours" else 168
+                if age_hours > max_hours or age_hours < -2:
+                    filtered += 1
+                    continue
         key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
         if not key or key in seen:
             continue
