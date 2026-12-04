@@ -51,6 +51,11 @@ NOISE_TERMS = (
     "haunted christmas", "horror film", "horror movie", "select theaters", "in theaters",
     "movie trailer", "film trailer", "ticket", "tickets", "christmas offering",
     "attraction", "amusement park", "escape room", "haunted hayride",
+    "film", "movie", "actress", "actor", "filming", "movie set", "cinema", "soundtrack",
+    "audiobook", "audio book", "hörbuch", "novel", "fiction", "short story", "book review",
+    "video game", "game guide", "gaming", "tournament", "grand final", "palutena", "shrine",
+    "accessibility details", "history tour", "investigation tour", "walking tour", "tour tickets",
+    "meditation", "vipassana", "episode", "podcast episode", "fictional", "character",
 )
 
 def is_relevant_story(entry):
@@ -360,9 +365,26 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             continue
         signals_ru = CATEGORY_SIGNALS_RU.get(category, ())
         if category == "Paranormal":
-            # Require a clear paranormal-research signal; the generic word "haunted" is intentionally insufficient.
-            strong_signals = ("paranormal", "ghost sighting", "ghost caught", "ghost investigation", "poltergeist", "apparition", "supernatural", "haunting investigation", "unexplained phenomena", "exorcism", "призрак", "привидение", "полтергейст", "паранорм")
-            if any(term in text for term in NOISE_TERMS) or not any(signal in text for signal in strong_signals):
+            # Reject entertainment, fiction, gaming, tours and generic religious/podcast mentions.
+            paranormal_signals = (
+                "paranormal investigation", "paranormal activity", "paranormal encounter",
+                "paranormal evidence", "paranormal investigator", "ghost sighting",
+                "ghost caught on camera", "ghost caught", "ghost investigation",
+                "ghost footage", "ghost appears", "poltergeist", "apparition sighting",
+                "supernatural encounter", "haunting investigation", "unexplained phenomena",
+                "haunted location", "haunted building", "real-life exorcism",
+                "exorcism case", "exorcism performed", "призрак", "привидение",
+                "полтергейст", "паранормальное явление", "паранормальное расследование",
+            )
+            entertainment_noise = (
+                "film", "movie", "actress", "actor", "filming", "audiobook", "hörbuch",
+                "novel", "fiction", "book review", "video game", "gaming", "tournament",
+                "grand final", "palutena", "shrine", "accessibility details", "tour",
+                "tickets", "meditation", "vipassana", "podcast episode", "episode 113",
+            )
+            if (any(term in text for term in NOISE_TERMS)
+                    or any(term in text for term in entertainment_noise)
+                    or not any(signal in text for signal in paranormal_signals)):
                 filtered += 1
                 continue
         elif signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
