@@ -79,7 +79,7 @@ NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
     "minecraft", "call of duty", "game release", "gaming storyline",
-    "haunted house", "haunted trail", "haunted attraction", "haunted event", "haunted tour",
+    "haunted trail", "haunted attraction", "haunted event", "haunted tour",
     "haunted christmas", "horror film", "horror movie", "select theaters", "in theaters",
     "movie trailer", "film trailer", "ticket", "tickets", "christmas offering",
     "attraction", "amusement park", "escape room", "haunted hayride",
