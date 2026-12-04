@@ -578,11 +578,11 @@ def _crawl_category_sections(category, period):
             card_date = (date_node.get("datetime") or date_node.get_text(" ", strip=True)) if date_node else ""
             candidates.append((href.split("#")[0], title, card_text, card_date))
         # Avoid unbounded article requests from very long archives.
-        for article_url, title, card_text, card_date in candidates[:18]:
+        for article_url, title, card_text, card_date in candidates[:12]:
             if article_url in seen_urls:
                 continue
             seen_urls.add(article_url)
-            published = _parse_section_date(card_date)
+            published = _parse_section_date(card_date) or _parse_section_date(card_text)
             article_summary = ""
             article_soup = None
             # Article metadata is authoritative when the listing card has no date.
