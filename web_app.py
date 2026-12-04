@@ -74,6 +74,10 @@ PRODUCT_NOISE_TERMS = (
     "defrost timer", "burner head", "dryer belt", "thermo fuse",
     "surface element", "stock price", "stock quote", "call option",
     "put option", "price & history", "buy now", "add to cart",
+    "unisex shoes", "running shoes", "sneakers", "shoe", "shoes",
+    "ultra rare", "1st ed", "first edition", "non-foil", "trading card",
+    "collectible card", "scale figure", "model train", "figurine",
+    "ho scale", "apparel", "merchandise", "soundcloud track",
 )
 NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
@@ -560,7 +564,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             )
             paranormal_non_editorial_domains = (
                 "maps.google.com", "google.com", "steamcommunity.com", "steampowered.com",
-                "spotify.com", "diamondartclub.com", "gaitcenter.com", "providersearch.com",
+                "spotify.com", "soundcloud.com", "underarmour.com", "underarmour.co.uk",
+                "diamondartclub.com", "gaitcenter.com", "providersearch.com",
                 "castawaycaye.com", "highlandbrewing.com", "alpha.northernminer.com",
                 "salem.org", "museumsandgalleries.leeds.gov.uk", "finance.biggo.com",
                 "biggo.com", "drjahangirkabir.com", "onlinepornhub.net", "femdom-pov.me",
@@ -568,17 +573,18 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "spreaker.com", "streettrucks.com", "podbean.com",
                 "buzzsprout.com", "podcasts.apple.com", "iheart.com", "audacy.com",
             )
-            # Require the headline itself to identify an editorial report,
-            # investigation, research item, discovery or documented folklore.
+            # Require the headline itself to describe an actual report, sighting,
+            # investigation, evidence, study or documented folklore. A bare topic
+            # word such as "apparition", "Bigfoot" or "cryptid" is not editorial
+            # evidence and must not make a product, song or generic listicle pass.
             # Summary-only matches are not enough to pass this category filter.
             paranormal_title_editorial_signals = (
                 "sighting", "sightings", "sighted", "investigation", "investigated",
                 "investigators", "evidence", "footage", "encounter", "reported",
                 "report", "research", "study", "scientist", "researcher",
                 "discovery", "cryptozoology", "folklore", "legend", "historical",
-                "unexplained", "apparition", "poltergeist", "haunting",
+                "unexplained", "poltergeist", "haunting",
                 "paranormal technologies", "paranormal study", "paranormal research",
-                "cryptid", "bigfoot", "sasquatch", "mothman",
             )
             entry_host = ""
             try:
