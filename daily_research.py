@@ -12,6 +12,7 @@ import ipaddress
 import re
 import socket
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote_plus, urlencode, urlparse
@@ -71,6 +72,16 @@ def get_domain(url: str) -> str:
         return ""
 
 
+def _download_research_feed(provider, rss_url, headers):
+    try:
+        request = Request(rss_url, headers=headers)
+        with urlopen(request, timeout=8) as response:
+            payload = response.read(1_500_000)
+        return provider, feedparser.parse(payload), ""
+    except Exception as exc:
+        return provider, None, type(exc).__name__
+
+
 def fetch_topic(topic: str, query: str, cutoff: datetime):
     search_query = query + " when:1d"
     specialist_domains = {
@@ -98,22 +109,19 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         "Accept-Language": "en-US,en;q=0.9",
     }
     feed = None
-    feed_provider = "Google News + Bing + specialist/Rambler-indexed search"
+    feed_provider = "Google News + Bing + specialist/Rambler RSS"
     feed_errors = []
-    for provider, rss_url in rss_urls:
-        try:
-            request = Request(rss_url, headers=headers)
-            with urlopen(request, timeout=12) as response:
-                candidate_feed = feedparser.parse(response.read(1_500_000))
-            if candidate_feed.entries:
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futures = [pool.submit(_download_research_feed, provider, rss_url, headers) for provider, rss_url in rss_urls]
+        for future in as_completed(futures):
+            provider, candidate_feed, error = future.result()
+            if candidate_feed and candidate_feed.entries:
                 if feed is None:
                     feed = candidate_feed
                 else:
                     feed.entries.extend(candidate_feed.entries)
             else:
-                feed_errors.append(provider + ": empty feed")
-        except Exception as exc:
-            feed_errors.append(provider + ": " + type(exc).__name__)
+                feed_errors.append(provider + ": " + (error or "empty feed"))
     if feed is None:
         raise RuntimeError("; ".join(feed_errors) or "all RSS providers returned no entries")
     stories = []
