@@ -17,13 +17,13 @@ from flask import Flask, render_template_string, request
 app = Flask(__name__)
 
 CATEGORIES = {
-    "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "strange lights" OR "mysterious flying object" OR "unexplained aerial sighting")',
-    "Strange events & creatures": '("strange creature" OR cryptid OR "mysterious animal" OR "unusual creature sighting" OR "bizarre real-life event")',
-    "Disasters & extreme events": '(earthquake OR volcanic eruption OR flood OR wildfire OR hurricane OR tornado OR tsunami OR landslide OR "extreme weather" OR "major accident")',
-    "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire)',
-    "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists)',
-    "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins")',
-    "Paranormal": '("paranormal investigation" OR "ghost sighting" OR "ghost caught on camera" OR poltergeist OR apparition OR "unexplained phenomena" OR "haunting investigation" OR exorcism)',
+    "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "unidentified anomalous phenomena" OR "UFO sighting" OR "Pentagon UFO files" OR "UAP report" OR "strange lights")',
+    "Strange events & creatures": '("strange creature" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR "lake monster" OR "sea monster" OR "mysterious animal" OR "unusual creature sighting")',
+    "Disasters & extreme events": '(earthquake OR volcanic eruption OR flood OR wildfire OR hurricane OR tornado OR tsunami OR landslide OR "extreme weather" OR "major accident" OR meteor impact)',
+    "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire OR battlefield OR defense)',
+    "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists OR study)',
+    "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins" OR excavation)',
+    "Paranormal": '(paranormal OR ghost OR ghosts OR haunting OR poltergeist OR apparition OR witch OR witchcraft OR cryptid OR cryptids OR Bigfoot OR Sasquatch OR Mothman OR demon OR "haunted house" OR "paranormal investigation" OR "unexplained phenomena")',
 }
 REGIONS = {
     "Worldwide": ("US", "EN"),
@@ -356,7 +356,7 @@ CATEGORY_SIGNALS = {
     "Wars & global events": ("war", "conflict", "missile", "military", "geopolitical", "airstrike", "invasion", "ceasefire", "attack", "drone", "troops"),
     "Science & discoveries": ("discovery", "breakthrough", "research", "scientist", "study", "space", "astronomy", "nasa", "new species", "fossil", "experiment"),
     "Mysteries & archaeology": ("archaeolog", "ancient", "tomb", "lost city", "artifact", "mystery", "ruins", "excavation", "shipwreck", "historical"),
-    "Paranormal": ("paranormal", "ghost sighting", "ghost caught", "ghost investigation", "poltergeist", "apparition", "supernatural", "haunting investigation", "unexplained phenomena", "exorcism", "призрак", "привидение", "полтергейст", "паранорм"),
+    "Paranormal": ("paranormal", "ghost", "ghosts", "ghost sighting", "ghost caught", "ghost investigation", "haunting", "haunted", "poltergeist", "apparition", "supernatural", "witch", "witches", "witchcraft", "sorcery", "cryptid", "cryptids", "cryptozoology", "bigfoot", "sasquatch", "mothman", "werewolf", "lake monster", "sea monster", "unknown creature", "demon", "exorcism", "spirit", "unexplained phenomena", "призрак", "привидение", "ведьма", "ведьмы", "колдовство", "криптид", "сверхъестественный", "полтергейст", "паранорм"),
 }
 CATEGORY_SIGNALS_RU = {
     "UFOs & unexplained": ("нло", "неопознанный объект", "неопознанный летающий", "аномальный свет", "странные огни", "светящийся объект"),
@@ -364,16 +364,16 @@ CATEGORY_SIGNALS_RU = {
     "Disasters & extreme events": ("землетрясение", "извержение", "наводнение", "пожар", "ураган", "торнадо", "цунами", "оползень", "катастрофа", "метеорит"),
     "Science & discoveries": ("открытие", "учёные", "ученые", "исследование", "наука", "новый вид", "ископаемое", "космос"),
     "Mysteries & archaeology": ("археология", "древний", "гробница", "артефакт", "загадка", "руины", "раскопки", "кораблекрушение"),
-    "Paranormal": ("паранорм", "призрак", "привидение", "полтергейст", "сверхъестественный", "проклятый", "призрачный"),
+    "Paranormal": ("паранорм", "призрак", "привидение", "полтергейст", "сверхъестественный", "проклятый", "призрачный", "ведьма", "ведьмы", "колдовство", "криптид", "бигфут", "оборотень", "демон", "привидения"),
 }
 SPECIALIST_DOMAINS = {
     "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com", "unexplained-mysteries.com", "ufoofinterest.org", "uapedia.com", "openminds.tv", "enigmalabs.io", "nuforc.org", "nasa.gov", "scientificamerican.com", "newsweek.com", "livescience.com", "dailymail.co.uk", "scmp.com", "newsnationnow.com", "thewalrus.ca", "theguardian.com", "cnn.com", "nbcnews.com", "abcnews.go.com", "cbsnews.com", "foxnews.com", "independent.co.uk", "telegraph.co.uk", "nytimes.com", "washingtonpost.com", "apnews.com", "reuters.com", "sky.com", "npr.org", "dw.com", "france24.com", "aljazeera.com", "thehill.com", "politico.com", "bbc.com", "bbc.co.uk"),
-    "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com", "singularfortean.com", "discoverwildlife.com", "mongabay.com", "earth.com", "sciencealert.com", "newscientist.com", "smithsonianmag.com", "abc.net.au", "bbc.com"),
-    "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org", "reliefweb.int", "weather.com", "accuweather.com", "theguardian.com", "aljazeera.com", "npr.org", "abcnews.go.com"),
-    "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com", "cnn.com", "aljazeera.com", "dw.com", "france24.com", "abcnews.go.com", "npr.org", "politico.com", "defensenews.com", "breakingdefense.com", "kyivindependent.com", "ukrinform.net"),
-    "Science & discoveries": ("nasa.gov", "esa.int", "livescience.com", "sciencedaily.com", "phys.org", "iflscience.com", "nature.com", "science.org", "sciencealert.com", "newscientist.com", "scientificamerican.com", "eurekalert.org", "space.com", "theconversation.com", "smithsonianmag.com"),
-    "Mysteries & archaeology": ("smithsonianmag.com", "archaeology.org", "livescience.com", "nationalgeographic.com", "heritagedaily.com", "phys.org", "ancient-origins.net", "thearchaeologist.org", "antiquity.ac.uk", "history.com", "atlasobscura.com", "haaretz.com", "sciencedaily.com"),
-    "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com", "thedebrief.org", "paranormalinvestigation.com", "ghosthuntingtheories.com", "paranormalnews.com", "unknowncountry.com"),
+    "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com", "singularfortean.com", "discoverwildlife.com", "mongabay.com", "earth.com", "sciencealert.com", "newscientist.com", "smithsonianmag.com", "abc.net.au", "bbc.com", "dailymail.co.uk", "theguardian.com", "apnews.com", "reuters.com"),
+    "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org", "reliefweb.int", "weather.com", "accuweather.com", "theguardian.com", "aljazeera.com", "npr.org", "abcnews.go.com", "dailymail.co.uk", "cnn.com", "sky.com", "dw.com"),
+    "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com", "cnn.com", "aljazeera.com", "dw.com", "france24.com", "abcnews.go.com", "npr.org", "politico.com", "defensenews.com", "breakingdefense.com", "kyivindependent.com", "ukrinform.net", "dailymail.co.uk", "independent.co.uk", "nytimes.com", "washingtonpost.com"),
+    "Science & discoveries": ("nasa.gov", "esa.int", "livescience.com", "sciencedaily.com", "phys.org", "iflscience.com", "nature.com", "science.org", "sciencealert.com", "newscientist.com", "scientificamerican.com", "eurekalert.org", "space.com", "theconversation.com", "smithsonianmag.com", "dailymail.co.uk", "bbc.com", "theguardian.com", "reuters.com", "apnews.com"),
+    "Mysteries & archaeology": ("smithsonianmag.com", "archaeology.org", "livescience.com", "nationalgeographic.com", "heritagedaily.com", "phys.org", "ancient-origins.net", "thearchaeologist.org", "antiquity.ac.uk", "history.com", "atlasobscura.com", "haaretz.com", "sciencedaily.com", "dailymail.co.uk", "bbc.com", "theguardian.com", "reuters.com", "apnews.com"),
+    "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com", "thedebrief.org", "paranormalinvestigation.com", "ghosthuntingtheories.com", "paranormalnews.com", "unknowncountry.com", "higgypop.com", "ghosttheory.com", "phantomsandmonsters.com", "anomalien.com", "unexplained.co", "spookyisles.com", "paranormalglobe.com", "paranormalnews.media", "ghostvillage.com", "cryptozoologynews.com", "dailymail.co.uk", "bbc.com", "theguardian.com", "newsweek.com", "livescience.com", "smithsonianmag.com", "apnews.com", "reuters.com"),
 }
 
 def _fetch_search_feed(url, provider):
@@ -396,19 +396,53 @@ def search_news_sources(category, terms, gl, hl, period, limit):
     rambler = "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
     feeds = [(google, "Google News"), (bing, "Bing News"), (rambler, "Rambler-indexed results"),
         ("https://news.rambler.ru/rss/head/?limit=100", "Rambler RSS")]
-    # Broad UFO/UAP queries are not enough: acronym matches can crowd out
-    # actual reporting. Run several editorially meaningful searches in parallel.
-    if category == "UFOs & unexplained":
-        focused_queries = (
+    # Category-specific editorial queries prevent one broad keyword search
+    # from dominating results. Every category gets multiple focused Google News
+    # RSS searches in addition to the general query and publisher-domain searches.
+    focused_queries_by_category = {
+        "UFOs & unexplained": (
             '"UFO sighting" OR "UFO sightings"',
-            '"UAP investigation" OR "UAP report"',
+            '"UAP investigation" OR "UAP report" OR "Pentagon UFO files"',
             '"unidentified anomalous phenomena" OR "unidentified aerial phenomena"',
-            '"Pentagon UFO" OR "UFO disclosure"',
-        )
-        for query_index, focused in enumerate(focused_queries, 1):
-            focused_query = " ".join(x for x in (focused, time_filter, exclude) if x)
-            focused_google = "https://news.google.com/rss/search?q=" + quote_plus(focused_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
-            feeds.append((focused_google, "Google News focused " + str(query_index)))
+            '"UFO disclosure" OR "UFO hearing" OR "UFO investigation"',
+        ),
+        "Strange events & creatures": (
+            'cryptid OR Bigfoot OR Sasquatch OR Mothman OR "lake monster"',
+            '"strange creature sighting" OR "unknown animal" OR "mysterious beast"',
+            '"unusual animal discovery" OR "mysterious creature" OR "rare creature"',
+        ),
+        "Disasters & extreme events": (
+            'earthquake OR tsunami OR volcanic eruption OR landslide',
+            'wildfire OR hurricane OR tornado OR extreme weather',
+            '"major disaster" OR "industrial accident" OR meteor impact',
+        ),
+        "Wars & global events": (
+            'war OR invasion OR airstrike OR missile attack OR ceasefire',
+            'military conflict OR battlefield OR defense OR weapons development',
+            'geopolitical crisis OR sanctions OR international security',
+        ),
+        "Science & discoveries": (
+            '"scientific discovery" OR research breakthrough OR new study',
+            'astronomy OR space science OR NASA OR ESA discovery',
+            '"new species" OR fossil discovery OR archaeological science',
+        ),
+        "Mysteries & archaeology": (
+            'archaeology OR excavation OR ancient tomb OR lost city',
+            '"ancient mystery" OR "mysterious artifact" OR "historical mystery"',
+            'shipwreck discovery OR ancient ruins OR archaeological discovery',
+        ),
+        "Paranormal": (
+            'ghost sighting OR haunting OR poltergeist OR apparition',
+            'witch OR witches OR witchcraft OR occult history OR alleged witchcraft case',
+            'cryptid OR cryptids OR Bigfoot OR Sasquatch OR Mothman OR werewolf OR "lake monster"',
+            '"paranormal investigation" OR "unexplained encounter" OR "haunted location"',
+            '"ghost caught on camera" OR "reported haunting" OR "paranormal evidence"',
+        ),
+    }
+    for query_index, focused in enumerate(focused_queries_by_category.get(category, ()), 1):
+        focused_query = " ".join(x for x in (focused, time_filter, exclude) if x)
+        focused_google = "https://news.google.com/rss/search?q=" + quote_plus(focused_query) + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}"
+        feeds.append((focused_google, "Google News topic " + str(query_index)))
     # Search specialist and mainstream publishers in small domain groups so
     # Google News does not silently drop sources from an oversized site: query.
     for group_index in range(0, len(domains), 5):
@@ -443,20 +477,21 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         if category == "Paranormal":
             # Reject entertainment, fiction, gaming, tours and generic religious/podcast mentions.
             paranormal_signals = (
-                "paranormal investigation", "paranormal activity", "paranormal encounter",
-                "paranormal evidence", "paranormal investigator", "ghost sighting",
-                "ghost caught on camera", "ghost caught", "ghost investigation",
-                "ghost footage", "ghost appears", "poltergeist", "apparition sighting",
-                "supernatural encounter", "haunting investigation", "unexplained phenomena",
-                "haunted location", "haunted building", "real-life exorcism",
-                "exorcism case", "exorcism performed", "призрак", "привидение",
+                "paranormal", "ghost", "ghosts", "haunting", "haunted", "poltergeist",
+                "apparition", "supernatural encounter", "witch", "witches", "witchcraft",
+                "sorcery", "occult", "cryptid", "cryptids", "cryptozoology", "bigfoot",
+                "sasquatch", "mothman", "werewolf", "lake monster", "sea monster",
+                "unknown creature", "demon", "exorcism", "spirit", "unexplained phenomena",
+                "призрак", "привидение", "ведьма", "ведьмы", "колдовство", "криптид",
                 "полтергейст", "паранормальное явление", "паранормальное расследование",
             )
             entertainment_noise = (
                 "film", "movie", "actress", "actor", "filming", "audiobook", "hörbuch",
-                "novel", "fiction", "book review", "video game", "gaming", "tournament",
-                "grand final", "palutena", "shrine", "accessibility details", "tour",
-                "tickets", "meditation", "vipassana", "podcast episode", "episode 113",
+                "novel", "fiction", "book review", "bookstore", "bookseller", "video game",
+                "gaming", "tournament", "grand final", "palutena", "shrine", "accessibility details",
+                "tour tickets", "ghost tour", "witch tour", "tickets", "meditation", "vipassana",
+                "podcast episode", "episode 113", "tv series", "television series", "streaming",
+                "merchandise", "gift ideas", "costume", "halloween party",
             )
             if (any(term in text for term in NOISE_TERMS)
                     or any(term in text for term in entertainment_noise)
