@@ -29,16 +29,17 @@ MAX_PER_TOPIC = 4
 WINDOW = timedelta(hours=24)
 
 TOPICS = {
-    "UFOs & unexplained": '("UFO" OR "UAP" OR "unexplained aerial" OR "alien encounter")',
-    "Strange events & creatures": '("mysterious creature" OR "strange creature" OR "unusual phenomenon" OR "mysterious sighting")',
-    "Disasters & extreme events": '("natural disaster" OR earthquake OR volcano OR extreme weather OR "strange natural phenomenon")',
-    "Wars & global events": '("war" OR conflict OR missile OR military OR geopolitical)',
-    "Science & discoveries": '("scientific discovery" OR breakthrough OR space OR astronomy OR archaeology)',
-    "Mysteries & archaeology": '("archaeological mystery" OR ancient discovery OR unexplained mystery OR lost civilization)',
+    "UFOs & unexplained": '("UFO" OR "UAP" OR "unidentified aerial phenomenon" OR "strange lights" OR "mysterious flying object" OR "unexplained aerial sighting")',
+    "Strange events & creatures": '("strange creature" OR cryptid OR "mysterious animal" OR "unusual creature sighting" OR "bizarre real-life event")',
+    "Disasters & extreme events": '(earthquake OR volcano OR eruption OR flood OR wildfire OR hurricane OR tornado OR tsunami OR landslide OR "extreme weather" OR "major accident")',
+    "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire)',
+    "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists)',
+    "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins")',
+    "Paranormal": '("paranormal encounter" OR "ghost sighting" OR haunted OR poltergeist OR "unexplained paranormal" OR "paranormal investigation")',
 }
 
 BLOCKED_TERMS = (
-    "gta 6", "grand theft auto", "video game", "gaming", "gameplay",
+    "gta 6", "gta vi", "grand theft auto", "video game", "gaming", "gameplay",
     "playstation", "xbox", "nintendo", "steam game", "fortnite",
     "minecraft", "call of duty", "game release", "gaming storyline",
     "conflict of interest", "opinion |", "film review", "movie review",
@@ -72,36 +73,46 @@ def get_domain(url: str) -> str:
 
 def fetch_topic(topic: str, query: str, cutoff: datetime):
     search_query = query + " when:1d"
-    feed = None
-    feed_provider = ""
-    feed_errors = []
+    specialist_domains = {
+        "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com"),
+        "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com"),
+        "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org"),
+        "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com"),
+        "Science & discoveries": ("nasa.gov", "esa.int", "livescience.com", "sciencedaily.com", "phys.org", "nature.com", "science.org"),
+        "Mysteries & archaeology": ("smithsonianmag.com", "archaeology.org", "livescience.com", "nationalgeographic.com", "heritagedaily.com"),
+        "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com"),
+    }
+    domains = specialist_domains.get(topic, ())
+    site_query = query + " when:1d (" + " OR ".join("site:" + domain for domain in domains) + ")"
+    rambler_query = query + " when:1d (site:rambler.ru OR site:news.rambler.ru)"
     rss_urls = [
         ("Google News", "https://news.google.com/rss/search?q=" + quote_plus(search_query) + "&hl=en&gl=US&ceid=US:en"),
-        ("Bing News", "https://www.bing.com/news/search?q=" + quote_plus(search_query) + "&format=rss&setlang=en-us"),
+        ("Bing News", "https://www.bing.com/news/search?q=" + quote_plus(search_query + " -site:ua-stena.info -gaming") + "&format=rss&setlang=en-us"),
+        ("Specialist publishers", "https://news.google.com/rss/search?q=" + quote_plus(site_query) + "&hl=en&gl=US&ceid=US:en"),
+        ("Rambler-indexed results", "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + "&hl=en&gl=US&ceid=US:en"),
     ]
     headers = {
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/rss+xml, application/xml, text/xml, */*",
         "Accept-Language": "en-US,en;q=0.9",
     }
+    feed = None
+    feed_provider = "Google News + Bing + specialist/Rambler-indexed search"
+    feed_errors = []
     for provider, rss_url in rss_urls:
-        for attempt in range(2 if provider == "Google News" else 1):
-            try:
-                request = Request(rss_url, headers=headers)
-                with urlopen(request, timeout=20) as response:
-                    payload = response.read(2_000_000)
-                candidate_feed = feedparser.parse(payload)
-                if candidate_feed.entries:
+        try:
+            request = Request(rss_url, headers=headers)
+            with urlopen(request, timeout=12) as response:
+                candidate_feed = feedparser.parse(response.read(1_500_000))
+            if candidate_feed.entries:
+                if feed is None:
                     feed = candidate_feed
-                    feed_provider = provider
-                    break
-                feed_errors.append(f"{provider}: empty feed")
-            except Exception as exc:
-                feed_errors.append(f"{provider}: {type(exc).__name__}: {exc}")
-            if provider == "Google News" and attempt == 0:
-                time.sleep(2)
-        if feed is not None:
-            break
+                else:
+                    feed.entries.extend(candidate_feed.entries)
+            else:
+                feed_errors.append(provider + ": empty feed")
+        except Exception as exc:
+            feed_errors.append(provider + ": " + type(exc).__name__)
     if feed is None:
         raise RuntimeError("; ".join(feed_errors) or "all RSS providers returned no entries")
     stories = []
