@@ -104,7 +104,7 @@ def is_relevant_story(entry):
     # RSS may omit source.href and expose a platform only in its label/headline.
     publisher_text = (source + " " + title + " " + summary).lower()
     # Finance subdomains and streaming catalogues are not reporting sources.
-    if any(token in host for host in ("finance.yahoo.", "ca.finance.yahoo.")):
+    if any(domain in host for host in ("finance.yahoo.", "ca.finance.yahoo.")):
         return False
     if any(term in publisher_text for term in PRODUCT_NOISE_TERMS):
         return False
