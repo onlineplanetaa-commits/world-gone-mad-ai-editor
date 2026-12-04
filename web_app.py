@@ -59,7 +59,13 @@ RETAIL_DOMAINS = (
     "bestbuy.com", "aliexpress.com", "temu.com", "wayfair.com",
 )
 ENTERTAINMENT_DOMAINS = ("roku.com",)
-EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS + VIDEO_DOMAINS + GAMING_DOMAINS + RETAIL_DOMAINS + ENTERTAINMENT_DOMAINS
+# Non-editorial destinations that commonly match UFO/UAP as an acronym:
+# job boards, app stores, bookstores and unrelated archive/catalogue pages.
+NON_NEWS_DOMAINS = (
+    "barnesandnoble.com", "vermontjobs.com", "careerbeacon.com",
+    "apps.apple.com", "uaplimited.com",
+)
+EXCLUDED_DOMAINS = ("ua-stena.info",) + SOCIAL_DOMAINS + VIDEO_DOMAINS + GAMING_DOMAINS + RETAIL_DOMAINS + ENTERTAINMENT_DOMAINS + NON_NEWS_DOMAINS
 PRODUCT_NOISE_TERMS = (
     "crew sweatshirt", "hoodie", "t-shirt", "t shirt", "book light",
     "high bay", "led fixture", "non dimmable", "dimmable", "lumens",
@@ -82,6 +88,9 @@ NOISE_TERMS = (
     "video game", "game guide", "gaming", "tournament", "grand final", "palutena", "shrine",
     "accessibility details", "history tour", "investigation tour", "walking tour", "tour tickets",
     "meditation", "vipassana", "episode", "podcast episode", "fictional", "character",
+    "job opening", "job listing", "job at", "career opportunity", "now hiring",
+    "employment opportunity", "apply now", "university application",
+    "bathroom door locks", "patio door locks", "door lock archive",
 )
 
 def is_relevant_story(entry):
@@ -450,6 +459,10 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "decor", "grips", "lock-on", "sweatshirt", "hoodie", "t-shirt",
                 "album", "reissue", "record label", "vinyl", "tracklist", "discography",
                 "podcast", "radio show", "wellness & supplementation",
+                "bookstore", "bookseller", "book edition", "practical guide",
+                "university application", "job at", "job opening", "job listing",
+                "career opportunity", "employment opportunity", "now hiring",
+                "bathroom door locks", "patio door locks", "door locks archive",
             )
             if (any(term in text for term in ufo_noise)
                     or re.search(r"\b(?:ep|episode)\s*#?\s*\d+\b", text)):
