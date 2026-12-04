@@ -233,7 +233,7 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 <div><label for="category">Topic</label><select id="category" name="category">{% for c in categories %}<option value="{{c}}" {% if c==category %}selected{% endif %}>{{c}}</option>{% endfor %}</select></div>
 <div><label for="region">News region</label><select id="region" name="region">{% for r in regions %}<option value="{{r}}" {% if r==region %}selected{% endif %}>{{r}}</option>{% endfor %}</select></div>
 <div><label for="period">Time range</label><select id="period" name="period">{% for p in ranges %}<option value="{{p}}" {% if p==period %}selected{% endif %}>{{p}}</option>{% endfor %}</select></div>
-<div><label for="limit">Number of results</label><select id="limit" name="limit">{% for n in [5,10,15,20,30] %}<option value="{{n}}" {% if n==limit %}selected{% endif %}>{{n}}</option>{% endfor %}</select></div>
+<div><label for="limit">Number of results</label><select id="limit" name="limit">{% for n in [5,10,15,20,25] %}<option value="{{n}}" {% if n==limit %}selected{% endif %}>{{n}}</option>{% endfor %}</select></div>
 </div><button type="submit">Search news</button>
 </form>
 <form method="post" action="/daily"><button type="submit">Build today’s shortlist across all topics</button></form>
@@ -476,29 +476,46 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         elif signals and not any(signal in text for signal in signals) and not any(signal in text for signal in signals_ru):
             filtered += 1
             continue
+        published_dt = None
+        if entry.get("published_parsed"):
+            try:
+                # Feedparser supplies a UTC time tuple; do not interpret it
+                # through the server's local timezone (mktime).
+                published_dt = datetime(*entry.published_parsed[:6], tzinfo=timezone.utc)
+            except (TypeError, ValueError, OverflowError):
+                published_dt = None
         if period != "Any time":
-            if not entry.get("published_parsed") and provider == "Rambler RSS":
+            # A bounded search must never silently include undated feed entries.
+            if published_dt is None:
                 filtered += 1
                 continue
-            if entry.get("published_parsed"):
-                age_hours = (time.time() - time.mktime(entry.published_parsed)) / 3600
-                max_hours = 24 if period == "Past 24 hours" else 168
-                if age_hours > max_hours or age_hours < -2:
-                    filtered += 1
-                    continue
+            age_hours = (datetime.now(timezone.utc) - published_dt).total_seconds() / 3600
+            max_hours = 24 if period == "Past 24 hours" else 168
+            if age_hours > max_hours or age_hours < -2:
+                filtered += 1
+                continue
         key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
         if not key or key in seen:
             continue
-        # Keep one publisher from flooding the shortlist with near-identical
-        # database entries; NUFORC sightings are capped at two per search.
-        publisher_key = source_domain or str(source_name).strip().lower()
-        publisher_limit = 2 if category == "UFOs & unexplained" and "nuforc.org" in publisher_key else 3
-        if publisher_counts.get(publisher_key, 0) >= publisher_limit:
+        # Apply publisher limits per publication date, not across the whole
+        # week. NUFORC can contribute up to five distinct reports per day.
+        publisher_label = str(source_name).strip().lower()
+        publisher_key = source_domain
+        if not publisher_key or publisher_key in ("news.google.com", "www.bing.com", "bing.com"):
+            publisher_key = publisher_label
+        is_nuforc = (
+            "nuforc.org" in publisher_key
+            or "national ufo reporting center" in publisher_label
+        )
+        publisher_limit = 5 if category == "UFOs & unexplained" and is_nuforc else 3
+        publication_day = published_dt.date().isoformat() if published_dt else "undated"
+        publisher_day_key = (publisher_key, publication_day)
+        if publisher_counts.get(publisher_day_key, 0) >= publisher_limit:
             filtered += 1
             continue
         seen.add(key)
-        publisher_counts[publisher_key] = publisher_counts.get(publisher_key, 0) + 1
-        published_ts = time.mktime(entry.published_parsed) if entry.get("published_parsed") else 0
+        publisher_counts[publisher_day_key] = publisher_counts.get(publisher_day_key, 0) + 1
+        published_ts = published_dt.timestamp() if published_dt else 0
         stories.append({"title": title, "link": link, "summary": summary, "published": entry.get("published", "Date unavailable"),
             "source": source_name, "publisher_domain": source_domain, "feed_provider": provider, "_published_ts": published_ts})
     stories.sort(key=lambda item: item.get("_published_ts", 0), reverse=True)
@@ -528,7 +545,7 @@ def search():
     region = request.form.get("region", "Worldwide")
     period = request.form.get("period", "Past 24 hours")
     try:
-        limit = max(5, min(30, int(request.form.get("limit", "15"))))
+        limit = max(5, min(25, int(request.form.get("limit", "15"))))
     except ValueError:
         limit = 15
     category = category if category in CATEGORIES else "UFOs & unexplained"
