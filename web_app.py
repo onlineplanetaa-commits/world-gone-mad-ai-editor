@@ -586,7 +586,7 @@ def _crawl_category_sections(category, period):
             article_summary = ""
             article_soup = None
             # Article metadata is authoritative when the listing card has no date.
-            if published is None or period == "Any time":
+            if published is None:
                 try:
                     article_response = requests.get(article_url, headers=headers, timeout=(4, 8))
                     article_response.raise_for_status()
