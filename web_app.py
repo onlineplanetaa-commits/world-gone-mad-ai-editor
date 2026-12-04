@@ -485,16 +485,38 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "призрак", "привидение", "ведьма", "ведьмы", "колдовство", "криптид",
                 "полтергейст", "паранормальное явление", "паранормальное расследование",
             )
+            # Paranormal searches need stronger editorial intent: keyword matches
+            # in sports, products, event listings, pop culture and generic guides
+            # are not news reports about unexplained events.
             entertainment_noise = (
                 "film", "movie", "actress", "actor", "filming", "audiobook", "hörbuch",
                 "novel", "fiction", "book review", "bookstore", "bookseller", "video game",
                 "gaming", "tournament", "grand final", "palutena", "shrine", "accessibility details",
                 "tour tickets", "ghost tour", "witch tour", "tickets", "meditation", "vipassana",
                 "podcast episode", "episode 113", "tv series", "television series", "streaming",
-                "merchandise", "gift ideas", "costume", "halloween party",
+                "merchandise", "gift ideas", "costume", "halloween party", "half marathon",
+                "snowshoe race", "running race", "fun run", "party pal", "ceramic figurine",
+                "stamp collection", "postage stamp", "witchcraft symbols", "symbols and meanings",
+                "how to", "practical guide", "buy tickets", "eventbrite", "dreamleague",
+                "season 5", "season 4", "watch now", "where to watch", "episode ",
+                "christmas carol", "musical ghost story", "stage production", "theatre production",
+                "theater production", "haunted attraction", "paranormal equipment",
+                "emf meter", "ghost hunting equipment", "product tester", "job listing",
+                "penfriend", "pen pal",
             )
+            paranormal_non_news_domains = (
+                "9now.com.au", "runguides.com", "endorphinsrunning.com",
+                "globalpenfriends.com", "glaserceramics.com", "feverup.com",
+                "itch.io", "liquipedia.net", "xmegadrive.com", "amazon.in",
+            )
+            entry_host = ""
+            try:
+                entry_host = (urlparse(source_url or link).hostname or "").lower().removeprefix("www.")
+            except Exception:
+                pass
             if (any(term in text for term in NOISE_TERMS)
                     or any(term in text for term in entertainment_noise)
+                    or any(entry_host == domain or entry_host.endswith("." + domain) for domain in paranormal_non_news_domains)
                     or not any(signal in text for signal in paranormal_signals)):
                 filtered += 1
                 continue
@@ -555,7 +577,8 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             if age_hours > max_hours or age_hours < -2:
                 filtered += 1
                 continue
-        key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+        dedup_title = headline_for_search(title, str(source_name))
+        key = re.sub(r"[^a-z0-9]+", " ", dedup_title.lower()).strip()
         if not key or key in seen:
             continue
         # Apply publisher limits per publication date, not across the whole
