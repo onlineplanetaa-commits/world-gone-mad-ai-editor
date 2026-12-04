@@ -21,6 +21,17 @@ from zoneinfo import ZoneInfo
 
 import feedparser
 
+try:
+    from content_filter import evaluate_topic_relevance, has_commerce_or_noise_signals
+    from date_extractor import extract_rss_entry_date
+    from sources_catalog import is_excluded_domain, is_user_excluded_site
+except ImportError:  # pragma: no cover - fallback if run standalone outside repo root
+    evaluate_topic_relevance = None
+    has_commerce_or_noise_signals = None
+    extract_rss_entry_date = None
+    is_excluded_domain = None
+    is_user_excluded_site = None
+
 KYIV = ZoneInfo("Europe/Kyiv")
 OUTPUT_DIR = Path("daily-shortlist")
 MAX_STORIES = 15
@@ -130,7 +141,10 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         title = clean_text(entry.get("title", ""))
         link = entry.get("link", "")
         summary = clean_text(entry.get("summary", ""))
-        published = published_datetime(entry)
+        if extract_rss_entry_date is not None:
+            published, _, _ = extract_rss_entry_date(entry)
+        else:
+            published = published_datetime(entry)
         source = entry.get("source", {})
         source_url = source.get("href", "") if hasattr(source, "get") else ""
         domain = get_domain(source_url or link)
@@ -142,8 +156,22 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         if "/tbc_blox_images/" in link.lower():
             continue
         source_title = clean_text(source.get("title", "")) if hasattr(source, "get") else ""
+        if is_user_excluded_site is not None and (
+            is_user_excluded_site(link) or is_user_excluded_site(source_url) or is_user_excluded_site(source_title)
+        ):
+            continue
         if domain == "ua-stena.info" or domain.endswith(".ua-stena.info") or "ua-stena.info" in source_title.lower() or "ua-stena.info" in source_url.lower():
             continue
+        if has_commerce_or_noise_signals is not None:
+            is_noise, _ = has_commerce_or_noise_signals(
+                title=title,
+                summary=summary,
+                url=link,
+                source_name=source_title,
+                source_url=source_url,
+            )
+            if is_noise:
+                continue
         if any(term in haystack for term in BLOCKED_TERMS):
             continue
 
