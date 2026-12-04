@@ -105,19 +105,6 @@ def is_relevant_story(entry):
     publisher_text = (source + " " + title + " " + summary).lower()
     if any(term in publisher_text for term in PRODUCT_NOISE_TERMS):
         return False
-    # Reject obvious commercial listings and entertainment releases that
-    # happen to contain UFO/UAP as a name or product keyword.
-    ufo_noise = (
-        "for sale", "buy now", "buy ", "shop now", "add to cart", "price & history",
-        "stock price", "stock quote", "etf", "raincoat", "aquarium", "betta",
-        "decor", "grips", "lock-on", "sweatshirt", "hoodie", "t-shirt",
-        "album", "reissue", "record label", "vinyl", "tracklist", "discography",
-        "podcast", "radio show", "wellness & supplementation",
-    )
-    if any(term in publisher_text for term in ufo_noise):
-        return False
-    if re.search(r"\\b(?:ep|episode)\\s*#?\\s*\\d+\\b", publisher_text):
-        return False
     # Product listings often pass topic matching because their product name
     # contains "UFO", "UAP" or "alien". Reject commerce language and SKU-like titles.
     commerce_signals = (
@@ -454,6 +441,19 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 filtered += 1
                 continue
         elif category == "UFOs & unexplained":
+            # Reject commercial listings, music releases and podcast episodes
+            # that match UFO/UAP only as a name or product keyword.
+            ufo_noise = (
+                "for sale", "buy now", "buy ", "shop now", "add to cart", "price & history",
+                "stock price", "stock quote", " etf", "raincoat", "aquarium", "betta",
+                "decor", "grips", "lock-on", "sweatshirt", "hoodie", "t-shirt",
+                "album", "reissue", "record label", "vinyl", "tracklist", "discography",
+                "podcast", "radio show", "wellness & supplementation",
+            )
+            if (any(term in text for term in ufo_noise)
+                    or re.search(r"\\b(?:ep|episode)\\s*#?\\s*\\d+\\b", text)):
+                filtered += 1
+                continue
             # A bare "UFO" match is ambiguous (band names, products, funds).
             # Require an actual aerial/UAP reporting context in the headline or summary.
             ufo_context = (
