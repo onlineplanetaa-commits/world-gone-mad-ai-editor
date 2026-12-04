@@ -402,6 +402,7 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             provider, entries = future.result()
             combined.extend((entry, provider) for entry in entries)
     stories, seen = [], set()
+    publisher_counts = {}
     filtered = 0
     signals = CATEGORY_SIGNALS.get(category, ())
     for entry, provider in combined:
@@ -488,7 +489,15 @@ def search_news_sources(category, terms, gl, hl, period, limit):
         key = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
         if not key or key in seen:
             continue
+        # Keep one publisher from flooding the shortlist with near-identical
+        # database entries; NUFORC sightings are capped at two per search.
+        publisher_key = source_domain or str(source_name).strip().lower()
+        publisher_limit = 2 if category == "UFOs & unexplained" and "nuforc.org" in publisher_key else 3
+        if publisher_counts.get(publisher_key, 0) >= publisher_limit:
+            filtered += 1
+            continue
         seen.add(key)
+        publisher_counts[publisher_key] = publisher_counts.get(publisher_key, 0) + 1
         published_ts = time.mktime(entry.published_parsed) if entry.get("published_parsed") else 0
         stories.append({"title": title, "link": link, "summary": summary, "published": entry.get("published", "Date unavailable"),
             "source": source_name, "publisher_domain": source_domain, "feed_provider": provider, "_published_ts": published_ts})
