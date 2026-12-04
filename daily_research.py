@@ -132,7 +132,8 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         # Google News occasionally indexes photo-gallery assets as if they were reports.
         if "/tbc_blox_images/" in link.lower():
             continue
-        if domain == "ua-stena.info" or domain.endswith(".ua-stena.info"):
+        source_title = clean_text(source.get("title", "")) if hasattr(source, "get") else ""
+        if domain == "ua-stena.info" or domain.endswith(".ua-stena.info") or "ua-stena.info" in source_title.lower() or "ua-stena.info" in source_url.lower():
             continue
         if any(term in haystack for term in BLOCKED_TERMS):
             continue
@@ -145,6 +146,7 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         if "tbc_blox_images" in link.lower():
             continue
         topic_signals = {
+            "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting"),
             "UFOs & unexplained": ("uap", "alien", "extraterrestrial", "unexplained aerial", "ufo sighting", "ufo encounter", "ufo over", "ufo footage", "ufo report", "ufo mystery", "mistaken for ufo"),
             "Strange events & creatures": ("creature", "monster", "beast", "cryptid", "mysterious", "strange", "unusual", "sighting"),
             "Disasters & extreme events": ("earthquake", "volcano", "eruption", "flood", "hurricane", "tornado", "wildfire", "tsunami", "landslide", "disaster", "extreme weather"),
@@ -152,7 +154,8 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
             "Science & discoveries": ("discovery", "breakthrough", "researchers", "scientists", "study finds", "new study", "nasa", "space mission", "astronomers", "telescope", "scientific discovery", "experiment", "new species", "fossil"),
             "Mysteries & archaeology": ("archaeology", "archaeological", "ancient discovery", "ancient artifact", "mystery", "mysterious discovery", "lost civilization", "shipwreck", "ruins", "excavation", "hidden chamber", "buried city"),
         }
-        if not any(signal in title_lower for signal in topic_signals.get(topic, ())):
+        topic_text = (title_lower + " " + haystack)
+        if not any(signal in topic_text for signal in topic_signals.get(topic, ())):
             continue
         if any(term in title_lower for term in (
             "calendar", "horoscope", "weekly forecast", "daily forecast",
