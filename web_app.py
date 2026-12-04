@@ -501,24 +501,39 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "blog", "event", "tickets", "evening connecting", "explore the paranormal",
                 "paranormal investigation -", "investigation -", "stamp collection",
                 "new arrivals", "toggle switch", "replacement", "for sale",
+                "wild west wednesdays", "lodge west", "ghost hunt", "ghost hunting event",
+                "haunted rooms", "haunted theater", "haunted theatre",
+                "squishmallow", "plush", "rope hat", "running company",
+                "watch online porn", "porn", "xxx", "adult video", "ass clapping",
+                "unlocking the mysteries", "as a tool for", "product tester",
+                "wants to buy", "house on", "exclusively to", "takes on",
+                "how to", "when will witch hunts",
             )
             paranormal_event_noise = (
                 "eventbrite", "buy tickets", "tickets available", "book now",
                 "register now", "what's on", "whats on", "museum event",
                 "guided tour", "walking tour", "tourism", "destination salem",
+                "wild west wednesdays", "ghost hunt", "haunted rooms america",
             )
             paranormal_non_editorial_domains = (
                 "maps.google.com", "google.com", "steamcommunity.com", "steampowered.com",
                 "spotify.com", "diamondartclub.com", "gaitcenter.com", "providersearch.com",
                 "castawaycaye.com", "highlandbrewing.com", "alpha.northernminer.com",
-                "salem.org", "museumsandgalleries.leeds.gov.uk",
+                "salem.org", "museumsandgalleries.leeds.gov.uk", "finance.biggo.com",
+                "biggo.com", "drjahangirkabir.com", "onlinepornhub.net", "femdom-pov.me",
+                "ma.to", "goodmilesrunning.com", "hauntedrooms.com",
             )
-            paranormal_editorial_signals = (
-                "sighting", "sighted", "investigation", "investigated", "investigators",
-                "evidence", "footage", "encounter", "reported", "report", "research",
-                "study", "scientist", "researcher", "discovery", "cryptid", "cryptozoology",
-                "folklore", "legend", "historical", "unexplained", "apparition",
-                "poltergeist", "haunting", "paranormal technologies",
+            # Require the headline itself to identify an editorial report,
+            # investigation, research item, discovery or documented folklore.
+            # Summary-only matches are not enough to pass this category filter.
+            paranormal_title_editorial_signals = (
+                "sighting", "sightings", "sighted", "investigation", "investigated",
+                "investigators", "evidence", "footage", "encounter", "reported",
+                "report", "research", "study", "scientist", "researcher",
+                "discovery", "cryptozoology", "folklore", "legend", "historical",
+                "unexplained", "apparition", "poltergeist", "haunting",
+                "paranormal technologies", "paranormal study", "paranormal research",
+                "cryptid", "bigfoot", "sasquatch", "mothman",
             )
             entry_host = ""
             try:
@@ -528,7 +543,7 @@ def search_news_sources(category, terms, gl, hl, period, limit):
             if (any(term in title_lower for term in paranormal_title_noise)
                     or any(term in (title_lower + " " + text) for term in paranormal_event_noise)
                     or any(entry_host == domain or entry_host.endswith("." + domain) for domain in paranormal_non_editorial_domains)
-                    or not any(signal in (title_lower + " " + text) for signal in paranormal_editorial_signals)):
+                    or not any(signal in title_lower for signal in paranormal_title_editorial_signals)):
                 filtered += 1
                 continue
             entertainment_noise = (
