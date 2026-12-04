@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: daily-research-shortlist
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-shortlist:
