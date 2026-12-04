@@ -451,7 +451,7 @@ def search_news_sources(category, terms, gl, hl, period, limit):
                 "podcast", "radio show", "wellness & supplementation",
             )
             if (any(term in text for term in ufo_noise)
-                    or re.search(r"\\b(?:ep|episode)\\s*#?\\s*\\d+\\b", text)):
+                    or re.search(r"\b(?:ep|episode)\s*#?\s*\d+\b", text)):
                 filtered += 1
                 continue
             # A bare "UFO" match is ambiguous (band names, products, funds).
