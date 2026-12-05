@@ -40,13 +40,9 @@ JOB_MANAGER = SearchJobManager(
 )
 
 CATEGORIES = {
-    "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "unidentified anomalous phenomena" OR "UFO sighting" OR "Pentagon UFO files" OR "UAP report" OR "strange lights")',
-    "Strange events & creatures": '("strange creature" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR "lake monster" OR "sea monster" OR "mysterious animal" OR "unusual creature sighting")',
-    "Disasters & extreme events": '(earthquake OR volcanic eruption OR flood OR wildfire OR hurricane OR tornado OR tsunami OR landslide OR "extreme weather" OR "major accident" OR meteor impact)',
-    "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire OR battlefield OR defense)',
-    "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists OR study)',
-    "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins" OR excavation)',
-    "Paranormal": '("paranormal investigation" OR "ghost sighting" OR "reported haunting" OR poltergeist OR apparition OR "unexplained encounter" OR "cryptid sighting" OR cryptozoology OR Bigfoot OR Sasquatch OR Mothman OR "lake monster" OR "sea monster" OR "paranormal evidence" OR "supernatural encounter" OR "haunted location" OR "paranormal research" OR "paranormal study" OR "mysterious creature")',
+    "UFOs & unexplained": '(UFO OR UAP OR alien OR aliens OR extraterrestrial OR extraterrestrials OR "alien encounter" OR "alien abduction" OR "unidentified aerial phenomenon" OR "unidentified anomalous phenomena" OR "UFO sighting" OR "Pentagon UFO files" OR "UAP report" OR "strange lights" OR "flying saucer" OR "non-human intelligence")',
+    "Paranormal": '("paranormal investigation" OR "ghost sighting" OR ghosts OR ghost OR haunting OR haunted OR poltergeist OR apparition OR spirit OR "shadow figure" OR "unexplained encounter" OR supernatural OR demon OR possession OR exorcism OR "paranormal evidence" OR "haunted location" OR "paranormal research" OR "paranormal study" OR "near-death experience" OR telepathy OR psychic)',
+    "Strange events & creatures": '("strange creature" OR "mysterious creature" OR cryptid OR cryptids OR Bigfoot OR Sasquatch OR Mothman OR Chupacabra OR Dogman OR Yeti OR "lake monster" OR "sea monster" OR Nessie OR "unknown animal" OR "mysterious animal" OR "unusual creature sighting" OR "strange phenomenon" OR "unexplained event" OR "mystery boom" OR humanoid OR "deep sea creature" OR "washed ashore")',
 }
 REGIONS = {
     "Worldwide": ("US", "EN"),
@@ -651,9 +647,9 @@ def _run_daily_job():
                 "legal_story_misclassified_as_war": 0, "speculative_hypothesis": 0,
                 "routed_to_ufo_category": 0, "supplemental_searches": 0}
     supplemental_terms = {
-        "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "unidentified anomalous phenomena" OR AARO OR "Pentagon UFO" OR "DIA UFO reports" OR "UFO disclosure" OR "UAP hearing")',
-        "Strange events & creatures": '("mysterious creature" OR "strange animal" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR "unknown sea creature" OR "washed ashore" OR "unusual animal discovery" OR "mystery boom")',
-        "Disasters & extreme events": '(earthquake OR tsunami OR volcanic eruption OR wildfire OR hurricane OR tornado OR flood OR landslide OR avalanche OR "solar storm" OR "geomagnetic storm" OR "meteor fireball")',
+        "UFOs & unexplained": '(UFO OR UAP OR alien OR extraterrestrial OR "alien encounter" OR "alien abduction" OR AARO OR "Pentagon UFO" OR "DIA UFO reports" OR "UFO disclosure" OR "UAP hearing" OR "non-human intelligence")',
+        "Paranormal": '(ghost OR ghosts OR haunting OR haunted OR poltergeist OR apparition OR "shadow figure" OR paranormal OR supernatural OR "ghost sighting" OR "paranormal investigation" OR "unexplained encounter" OR "haunted location" OR "near-death experience")',
+        "Strange events & creatures": '("mysterious creature" OR "strange animal" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR Chupacabra OR Dogman OR Yeti OR "unknown sea creature" OR "washed ashore" OR "unusual animal discovery" OR "mystery boom" OR humanoid)',
     }
     for category, terms in CATEGORIES.items():
         try:
