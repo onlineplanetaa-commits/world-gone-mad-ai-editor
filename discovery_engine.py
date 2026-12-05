@@ -78,6 +78,7 @@ _TRACKING_QUERY_PARAMS = {
 
 _SSL_CONTEXT = ssl.create_default_context()
 _VISITED_LOCK = threading.Lock()
+_THREAD_LOCAL = threading.local()
 
 
 class RunTelemetry:
@@ -193,7 +194,7 @@ class ResponseCache:
             self._store.clear()
 
 
-GLOBAL_CACHE = ResponseCache(ttl_seconds=600, max_entries=900)
+GLOBAL_CACHE = ResponseCache(ttl_seconds=600, max_entries=400)
 
 
 class DomainRateLimiter:
@@ -310,8 +311,22 @@ def safe_http_get(
     if rate_limiter is not None and not rate_limiter.acquire(host):
         return 0, url, "", b""
 
+    req_deadline = time.monotonic() + float(timeout[0]) + float(timeout[1]) + 2.0
+    http_getter = None
+    if _requests is not None:
+        if hasattr(_requests, "Session"):
+            sess = getattr(_THREAD_LOCAL, "http_session", None)
+            if sess is None:
+                sess = _requests.Session()
+                _THREAD_LOCAL.http_session = sess
+            http_getter = sess.get
+        else:
+            http_getter = _requests.get
+
     current_url = url
     for _ in range(5):
+        if time.monotonic() >= req_deadline:
+            return 0, current_url, "", b""
         parsed = urlparse(current_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             return 0, current_url, "", b""
@@ -322,8 +337,8 @@ def safe_http_get(
             return 0, current_url, "", b""
 
         try:
-            if _requests is not None:
-                resp = _requests.get(
+            if http_getter is not None:
+                resp = http_getter(
                     current_url,
                     headers=DEFAULT_HEADERS,
                     timeout=timeout,
@@ -340,14 +355,16 @@ def safe_http_get(
                 status = resp.status_code
                 ct = (resp.headers.get("Content-Type") or "").lower()
                 chunks, total = [], 0
-                for chunk in resp.iter_content(16384):
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    if total > max_bytes:
-                        break
-                    chunks.append(chunk)
-                resp.close()
+                try:
+                    for chunk in resp.iter_content(16384):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > max_bytes or time.monotonic() >= req_deadline:
+                            break
+                        chunks.append(chunk)
+                finally:
+                    resp.close()
                 payload = b"".join(chunks)
             else:
                 req = urllib.request.Request(current_url, headers=DEFAULT_HEADERS)
@@ -1336,16 +1353,16 @@ def _process_source(
             _ingest_feed(af_url)
 
     # 3. Check Sitemaps if configured and still no articles found from feeds/sections
-    if not discovered and source.get("sitemaps") and _time_left() and not (telemetry and telemetry.is_domain_dead(source_domain)):
+    if not discovered and source.get("sitemaps") and _time_left(1.5) and not (telemetry and telemetry.is_domain_dead(source_domain)):
         topic_terms = _source_topic_terms(ui_topic)
         for sm_url in source["sitemaps"][:1]:
-            if not _time_left():
+            if not _time_left(1.5):
                 break
             if telemetry:
                 telemetry.inc("sitemaps_attempted")
             status, final_sm, _, body = safe_http_get(
                 sm_url,
-                timeout=(3.0, 5.0),
+                timeout=(2.0, 3.5),
                 max_bytes=1_500_000,
                 rate_limiter=rate_limiter,
                 visited=visited_urls,
@@ -1360,11 +1377,11 @@ def _process_source(
                 telemetry.inc("sitemaps_succeeded")
             children, sm_articles = parse_sitemap_xml(body, topic_terms=topic_terms, max_entries=20)
             for child_url in children[:2]:
-                if not _time_left() or len(sm_articles) >= 20:
+                if not _time_left(1.5) or len(sm_articles) >= 20:
                     break
                 cs, _, _, cbody = safe_http_get(
                     child_url,
-                    timeout=(3.0, 5.0),
+                    timeout=(2.0, 3.5),
                     max_bytes=1_500_000,
                     rate_limiter=rate_limiter,
                     visited=visited_urls,
@@ -1620,7 +1637,7 @@ def discover_and_rank_stories(
     filtered_count = 0
     checked_sources = 0
 
-    pool = ThreadPoolExecutor(max_workers=min(10, max(1, len(selected_sources))))
+    pool = ThreadPoolExecutor(max_workers=min(8, max(1, len(selected_sources))))
     try:
         futs = [
             pool.submit(
@@ -1711,7 +1728,8 @@ def deduplicate_and_rank(
     """Deduplicate by normalized URL and title similarity, cap per-publisher density, and rank."""
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     seen_urls: set[str] = set()
-    seen_titles: list[str] = []
+    seen_titles: list[tuple[str, set[str]]] = []
+    seen_title_keys: set[str] = set()
     publisher_day_counts: dict[tuple[str, str], int] = {}
     scored: list[dict] = []
     dropped = 0
@@ -1762,12 +1780,21 @@ def deduplicate_and_rank(
         # Strip trailing "- Publisher" suffix when deduplicating
         clean_t = re.sub(r"\s+-\s+[^-]{2,50}$", "", raw_title).strip()
         title_key = re.sub(r"[^a-z0-9]+", " ", clean_t.lower()).strip()
-        if not title_key or title_key in seen_titles:
+        if not title_key or title_key in seen_title_keys:
             dropped += 1
             if telemetry:
                 telemetry.inc_drop("duplicate")
             continue
-        if any(SequenceMatcher(None, title_key, prev).ratio() >= 0.86 for prev in seen_titles[-80:]):
+        title_words = set(title_key.split())
+        is_near_dup = False
+        for prev_key, prev_words in seen_titles[-80:]:
+            denom = max(len(title_words), len(prev_words), 1)
+            if len(title_words & prev_words) / denom < 0.45:
+                continue
+            if SequenceMatcher(None, title_key, prev_key).ratio() >= 0.86:
+                is_near_dup = True
+                break
+        if is_near_dup:
             dropped += 1
             if telemetry:
                 telemetry.inc_drop("duplicate")
@@ -1787,7 +1814,8 @@ def deduplicate_and_rank(
             continue
 
         seen_urls.add(norm_u)
-        seen_titles.append(title_key)
+        seen_title_keys.add(title_key)
+        seen_titles.append((title_key, title_words))
         publisher_day_counts[p_day_key] = publisher_day_counts.get(p_day_key, 0) + 1
 
         # Strip internal fields before returning to UI

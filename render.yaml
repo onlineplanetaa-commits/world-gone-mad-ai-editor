@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements-render.txt
-    startCommand: gunicorn web_app:app
+    startCommand: gunicorn web_app:app --config gunicorn.conf.py --workers 1 --worker-class gthread --threads 4 --timeout 120 --graceful-timeout 30
     healthCheckPath: /health
     envVars:
       - key: YOUTUBE_API_KEY

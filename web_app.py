@@ -21,6 +21,7 @@ from date_extractor import (
     format_display_date,
 )
 from discovery_engine import discover_and_rank_stories
+from search_jobs import SearchJobManager, SearchQueueBusyError
 from sources_catalog import (
     EXCLUDED_ROOT_DOMAINS,
     get_catalog_stats,
@@ -29,6 +30,13 @@ from sources_catalog import (
 )
 
 app = Flask(__name__)
+JOB_MANAGER = SearchJobManager(
+    max_concurrent=1,
+    max_queued=4,
+    completed_ttl_seconds=1800.0,
+    reuse_completed_seconds=20.0,
+    max_history=30,
+)
 
 CATEGORIES = {
     "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "unidentified anomalous phenomena" OR "UFO sighting" OR "Pentagon UFO files" OR "UAP report" OR "strange lights")',
@@ -186,7 +194,7 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 <div class="notice warn">Research only. Nothing is published automatically. Search results are leads, not verified facts. Always check the original report.</div>
 <section class="panel">
 <h2>Find stories</h2>
-<form method="post" action="/">
+<form method="post" action="/" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Starting search...';}">
 <div class="grid">
 <div><label for="category">Topic</label><select id="category" name="category">{% for c in categories %}<option value="{{c}}" {% if c==category %}selected{% endif %}>{{c}}</option>{% endfor %}</select></div>
 <div><label for="region">News region</label><select id="region" name="region">{% for r in regions %}<option value="{{r}}" {% if r==region %}selected{% endif %}>{{r}}</option>{% endfor %}</select></div>
@@ -199,9 +207,45 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 </div>
 <button type="submit">Search news</button>
 </form>
-<form method="post" action="/daily"><button type="submit">Build today’s shortlist across all topics</button></form>
+<form method="post" action="/daily" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Starting shortlist...';}"><button type="submit">Build today’s shortlist across all topics</button></form>
 <p class="muted">Searches {{catalog_stats.total_sources}} curated thematic &amp; news sources ({{catalog_stats.total_feeds}} feeds, {{catalog_stats.total_sections}} thematic sections). Nothing is published or sent automatically.</p>
 </section>
+{% if active_job %}
+<section class="panel" id="job-panel">
+<h2>{% if active_job.kind == 'daily' %}Building today’s shortlist across all topics{% else %}Searching curated sources: {{category}}{% endif %}</h2>
+<div class="notice ok" id="job-status-line">
+Status: <strong>{{active_job.status|upper}}</strong> · Job ID: <code>{{active_job.job_id}}</code> · Elapsed: {{active_job.elapsed_seconds}}s
+{% if job_reused %}<br><span class="muted">Attached to an already active identical search so duplicate background tasks are not spawned.</span>{% endif %}
+</div>
+<p class="muted">Discovery runs in a bounded background worker so the server stays responsive without HTTP timeouts. Results will open automatically when ready.</p>
+<p><a class="button" href="/jobs/{{active_job.job_id}}?limit={{limit}}">Check status / view results</a></p>
+<noscript><meta http-equiv="refresh" content="2;url=/jobs/{{active_job.job_id}}?limit={{limit}}"></noscript>
+<script>
+(function(){
+  var jobId = {{active_job.job_id|tojson}};
+  var limit = {{limit|tojson}};
+  var statusEl = document.getElementById('job-status-line');
+  function poll(){
+    fetch('/api/jobs/' + encodeURIComponent(jobId) + '?limit=' + encodeURIComponent(limit), {cache:'no-store'})
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(!data){ return; }
+        if(data.status === 'completed' || data.status === 'failed'){
+          window.location.href = data.redirect_url || ('/jobs/' + encodeURIComponent(jobId) + '?limit=' + encodeURIComponent(limit));
+          return;
+        }
+        if(statusEl){
+          statusEl.innerHTML = 'Status: <strong>' + String(data.status || 'running').toUpperCase() + '</strong> · Job ID: <code>' + jobId + '</code> · Elapsed: ' + (data.elapsed_seconds || 0) + 's';
+        }
+        setTimeout(poll, 1200);
+      })
+      .catch(function(){ setTimeout(poll, 2000); });
+  }
+  setTimeout(poll, 1000);
+})();
+</script>
+</section>
+{% endif %}
 {% if daily_stories is not none %}
 <section class="panel"><h2>Today’s research shortlist</h2>
 <p class="muted">Top candidates found across all topics in the past 24 hours. Ranking is based on recency and thematic relevance, not AI verification.</p>
@@ -329,6 +373,7 @@ def render_page(**kwargs):
         "category": "UFOs & unexplained", "region": "Worldwide",
         "period": "Past 7 days", "date_from": "", "date_to": "", "limit": 15, "searched": False,
         "stories": [], "daily_stories": None, "filtered_count": 0, "search_stats": None,
+        "active_job": None, "job_reused": False,
         "catalog_stats": get_catalog_stats(),
         "draft": None, "analysis_report": None, "error": None, "source_link": None,
         "research_results": None, "research_title": "", "original_summary": "", "research_publisher_count": 0, "research_date_count": 0, "extracted_original": None, "extracted_results": None,
@@ -337,50 +382,43 @@ def render_page(**kwargs):
     defaults.update(kwargs)
     return render_template_string(PAGE, **defaults)
 
-@app.get("/")
-def home():
-    return render_page()
 
-@app.post("/")
-def search():
-    category = request.form.get("category", "UFOs & unexplained")
-    region = request.form.get("region", "Worldwide")
-    period = request.form.get("period", "Past 7 days")
-    if period == "Past week":
-        period = "Past 7 days"
-    date_from = request.form.get("date_from", "").strip()
-    date_to = request.form.get("date_to", "").strip()
+def _parse_limit(raw_val, default=15):
     try:
-        limit = max(5, min(25, int(request.form.get("limit", "15"))))
-    except ValueError:
-        limit = 15
-    category = category if category in CATEGORIES else "UFOs & unexplained"
-    region = region if region in REGIONS else "Worldwide"
-    period = period if period in RANGES else "Past 7 days"
-    gl, hl = REGIONS[region]
-    try:
-        news, filtered_count, stats = search_news_with_diagnostics(
-            category, CATEGORIES[category], gl, hl, period, limit, date_from=date_from, date_to=date_to
-        )
-        return render_page(
-            category=category, region=region, period=period, date_from=date_from, date_to=date_to,
-            limit=limit, searched=True, stories=news[:limit], filtered_count=filtered_count, search_stats=stats,
-        )
-    except Exception as exc:
-        return render_page(
-            category=category, region=region, period=period, date_from=date_from, date_to=date_to,
-            limit=limit, searched=True, error="News search failed: " + str(exc),
-        ), 502
+        return max(5, min(25, int(raw_val)))
+    except (TypeError, ValueError):
+        return default
 
-@app.post("/daily")
-def daily_shortlist():
-    """Build a broader 24-hour shortlist from multiple news feeds."""
+
+def _run_search_job(category, terms, gl, hl, period, date_from, date_to):
+    # Always collect up to max UI limit (25) so cached/coalesced jobs serve any display limit
+    news, filtered_count, stats = search_news_with_diagnostics(
+        category, terms, gl, hl, period, 25, date_from=date_from, date_to=date_to
+    )
+    return {
+        "stories": news,
+        "filtered_count": filtered_count,
+        "search_stats": stats,
+    }
+
+
+def _run_daily_job():
     stories = []
     seen_titles = set()
     errors = []
     for category, terms in CATEGORIES.items():
         try:
-            candidates, _ = search_news_sources(category, terms, "US", "EN", "Past 24 hours", 4)
+            candidates, _, _ = discover_and_rank_stories(
+                category,
+                terms,
+                gl="US",
+                hl="EN",
+                period="Past 24 hours",
+                limit=4,
+                max_catalog_sources=50,
+                budget_seconds=14.0,
+                enable_fallback=False,
+            )
             for item in candidates[:3]:
                 key = re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip()
                 if not key or key in seen_titles:
@@ -396,7 +434,150 @@ def daily_shortlist():
     )
     shortlist = stories[:15]
     message = "Some category searches failed: " + ", ".join(errors) if errors else None
-    return render_page(daily_stories=shortlist, error=message)
+    return {"daily_stories": shortlist, "error": message}
+
+
+def _render_job_state(job, limit=None):
+    params = job.get("params") or {}
+    req_limit = _parse_limit(limit if limit is not None else job.get("requested_limit", 15))
+    status = job.get("status")
+    if status == "failed":
+        return render_page(
+            category=params.get("category", "UFOs & unexplained"),
+            region=params.get("region", "Worldwide"),
+            period=params.get("period", "Past 7 days"),
+            date_from=params.get("date_from", ""),
+            date_to=params.get("date_to", ""),
+            limit=req_limit,
+            searched=(job.get("kind") == "search"),
+            error="News search failed cleanly without crashing the server: " + str(job.get("error") or "Unknown error"),
+        )
+    if status != "completed":
+        return render_page(
+            category=params.get("category", "UFOs & unexplained"),
+            region=params.get("region", "Worldwide"),
+            period=params.get("period", "Past 7 days"),
+            date_from=params.get("date_from", ""),
+            date_to=params.get("date_to", ""),
+            limit=req_limit,
+            active_job=job,
+        )
+    res = job.get("result") or {}
+    if job.get("kind") == "daily":
+        return render_page(
+            daily_stories=res.get("daily_stories", []),
+            error=res.get("error"),
+        )
+    all_stories = res.get("stories") or []
+    sliced = all_stories[:req_limit]
+    stats_copy = dict(res.get("search_stats") or {})
+    if stats_copy:
+        stats_copy["displayed_count"] = len(sliced)
+    return render_page(
+        category=params.get("category", "UFOs & unexplained"),
+        region=params.get("region", "Worldwide"),
+        period=params.get("period", "Past 7 days"),
+        date_from=params.get("date_from", ""),
+        date_to=params.get("date_to", ""),
+        limit=req_limit,
+        searched=True,
+        stories=sliced,
+        filtered_count=res.get("filtered_count", 0),
+        search_stats=stats_copy or None,
+    )
+
+
+@app.get("/")
+def home():
+    return render_page()
+
+
+@app.post("/")
+def search():
+    category = request.form.get("category", "UFOs & unexplained")
+    region = request.form.get("region", "Worldwide")
+    period = request.form.get("period", "Past 7 days")
+    if period == "Past week":
+        period = "Past 7 days"
+    date_from = request.form.get("date_from", "").strip()
+    date_to = request.form.get("date_to", "").strip()
+    limit = _parse_limit(request.form.get("limit", "15"), default=15)
+    category = category if category in CATEGORIES else "UFOs & unexplained"
+    region = region if region in REGIONS else "Worldwide"
+    period = period if period in RANGES else "Past 7 days"
+    gl, hl = REGIONS[region]
+    try:
+        job, reused = JOB_MANAGER.submit_search(
+            lambda: _run_search_job(category, CATEGORIES[category], gl, hl, period, date_from, date_to),
+            category=category,
+            region=region,
+            gl=gl,
+            hl=hl,
+            period=period,
+            date_from=date_from,
+            date_to=date_to,
+            limit=limit,
+        )
+        if job["status"] == "completed":
+            return _render_job_state(job, limit=limit)
+        return render_page(
+            category=category, region=region, period=period, date_from=date_from, date_to=date_to,
+            limit=limit, active_job=job, job_reused=reused,
+        )
+    except SearchQueueBusyError as exc:
+        return render_page(
+            category=category, region=region, period=period, date_from=date_from, date_to=date_to,
+            limit=limit, error=str(exc),
+        )
+    except Exception as exc:
+        return render_page(
+            category=category, region=region, period=period, date_from=date_from, date_to=date_to,
+            limit=limit, error="Could not queue search: " + str(exc),
+        )
+
+
+@app.post("/daily")
+def daily_shortlist():
+    """Queue a 24-hour shortlist across all topics in the background."""
+    try:
+        job, reused = JOB_MANAGER.submit_daily(_run_daily_job)
+        if job["status"] == "completed":
+            return _render_job_state(job)
+        return render_page(active_job=job, job_reused=reused)
+    except SearchQueueBusyError as exc:
+        return render_page(error=str(exc))
+    except Exception as exc:
+        return render_page(error="Could not queue daily shortlist: " + str(exc))
+
+
+@app.get("/jobs/<job_id>")
+def job_view(job_id):
+    job = JOB_MANAGER.get_job(job_id)
+    if job is None:
+        return render_page(error="Search job expired or was not found. Please start a new search.")
+    args = getattr(request, "args", None) or {}
+    req_limit = _parse_limit(args.get("limit", job.get("requested_limit", 15)))
+    return _render_job_state(job, limit=req_limit)
+
+
+@app.get("/api/jobs/<job_id>")
+def job_status_api(job_id):
+    headers = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}
+    job = JOB_MANAGER.get_job(job_id)
+    if job is None:
+        return json.dumps({"error": "Job not found", "status": "not_found"}), 404, headers
+    args = getattr(request, "args", None) or {}
+    req_limit = _parse_limit(args.get("limit", job.get("requested_limit", 15)))
+    payload = {
+        "job_id": job["job_id"],
+        "kind": job["kind"],
+        "status": job["status"],
+        "elapsed_seconds": job["elapsed_seconds"],
+        "error": job["error"],
+        "queue_stats": JOB_MANAGER.stats(),
+        "redirect_url": f"/jobs/{job['job_id']}?limit={req_limit}",
+    }
+    return json.dumps(payload), 200, headers
 
 @app.post("/research")
 def research():
@@ -427,7 +608,13 @@ def research():
         for query in queries:
             url = "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=en&gl=US&ceid=US:en"
             try:
-                parsed = feedparser.parse(url)
+                req_get = getattr(requests, "get", None)
+                if callable(req_get):
+                    resp = req_get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/1.0)"}, timeout=(3, 5))
+                    resp.raise_for_status()
+                    parsed = feedparser.parse(resp.content)
+                else:
+                    parsed = feedparser.parse(url)
             except Exception:
                 continue
             entries = _entry_get(parsed, "entries", []) or []
