@@ -432,7 +432,7 @@ def _daily_candidate_is_eligible(item, category, now_utc):
     # Keep archaeology/science stories because old dates can be the subject of a genuinely new discovery.
     if category not in ("Science & discoveries", "Mysteries & archaeology"):
         old_years = [
-            int(year) for year in re.findall(r"\\b(?:19|20)\\d{2}\\b", combined)
+            int(year) for year in re.findall(r"\b(?:19|20)\d{2}\b", combined)
             if int(year) < now_utc.year - 1
         ]
         current_news_verbs = (
@@ -529,7 +529,7 @@ def _run_daily_job():
             0 if x.get("date_source") != "rss:updated_fallback" else 1,
             x.get("published", ""),
         ),
-        reverse=False,
+        reverse=True,
     ):
         if _daily_is_duplicate(item, unique):
             filtered["duplicate"] += 1
