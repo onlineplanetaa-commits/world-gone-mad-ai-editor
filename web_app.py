@@ -527,7 +527,7 @@ def _run_daily_job():
     for item in sorted(
         stories,
         key=lambda x: (
-            0 if x.get("date_source") != "rss:updated_fallback" else 1,
+            1 if x.get("date_source") != "rss:updated_fallback" else 0,
             x.get("published", ""),
         ),
         reverse=True,
