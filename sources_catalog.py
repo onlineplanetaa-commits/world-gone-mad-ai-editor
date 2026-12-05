@@ -29,7 +29,7 @@ UI_TOPIC_TO_CATALOG_CATEGORIES = {
     "Strange events & creatures": ["cryptids_creatures", "strange_unexplained", "science_space"],
     "Disasters & extreme events": ["disasters_unusual", "science_space"],
     "Wars & global events": ["wars_global", "disasters_unusual"],
-    "Science & discoveries": ["science_space", "archaeology"],
+    "Science & discoveries": ["science_space"],
     "Mysteries & archaeology": ["archaeology", "historical_mysteries"],
 }
 
