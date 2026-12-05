@@ -1964,9 +1964,10 @@ def deduplicate_and_rank(
         is_nuforc = "nuforc.org" in pub_key or "national ufo reporting center" in str(item.get("source", "")).lower()
         if is_nuforc:
             pub_key = "nuforc.org"
+        # Cap each publisher across the whole search window, not separately per calendar day.
+        # This prevents one prolific specialist feed from filling a 30-day result list.
         pub_limit = 6 if (ui_topic == "UFOs & unexplained" and is_nuforc) else 4
-        pub_day = item["published_dt"].date().isoformat() if item.get("published_dt") else "undated"
-        p_day_key = (pub_key, pub_day)
+        p_day_key = (pub_key, "search_window")
         if publisher_day_counts.get(p_day_key, 0) >= pub_limit:
             dropped += 1
             if telemetry:
