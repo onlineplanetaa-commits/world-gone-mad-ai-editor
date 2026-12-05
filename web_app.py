@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 import feedparser
 from flask import Flask, render_template_string, request
 
-from content_filter import has_commerce_or_noise_signals
+from content_filter import evaluate_topic_relevance, has_commerce_or_noise_signals
 from date_extractor import (
     RANGE_QUERY_HINTS,
     TIME_RANGES,
@@ -402,10 +402,100 @@ def _run_search_job(category, terms, gl, hl, period, date_from, date_to):
     }
 
 
+def _daily_candidate_is_eligible(item, category, now_utc):
+    """Reject stale evergreen pages and weak cross-topic matches from the 24-hour digest."""
+    title = str(item.get("title") or "").strip()
+    summary = str(item.get("summary") or "").strip()
+    link = str(item.get("link") or "").strip()
+    combined = (title + " " + summary).lower()
+    if not title or not link:
+        return False, "missing_title_or_link"
+
+    # A fresh feed timestamp does not turn a reference page into breaking news.
+    path = urlparse(link).path.lower()
+    evergreen_paths = (
+        "/hauntings/", "/haunted-places/", "/haunted_places/", "/locations/",
+        "/database/", "/encyclopedia/", "/case-files/", "/cases/",
+    )
+    if any(token in path for token in evergreen_paths):
+        return False, "evergreen_reference_page"
+
+    # Re-run the shared editorial topic classifier at the digest boundary.
+    relevant, relevance_score, _ = evaluate_topic_relevance(
+        category, title=title, summary=summary, url=link,
+        from_thematic_section=False, strict_source=True,
+    )
+    if not relevant or relevance_score < 0.48:
+        return False, "weak_topic_match"
+
+    # Detect old incident dates embedded in a newly refreshed feed item.
+    # Keep archaeology/science stories because old dates can be the subject of a genuinely new discovery.
+    if category not in ("Science & discoveries", "Mysteries & archaeology"):
+        old_years = [
+            int(year) for year in re.findall(r"\\b(?:19|20)\\d{2}\\b", combined)
+            if int(year) < now_utc.year - 1
+        ]
+        current_news_verbs = (
+            "announces", "announced", "reveals", "revealed", "discovers", "discovered",
+            "finds", "found", "releases", "released", "publishes", "published",
+            "investigation", "hearing", "report", "deadline", "arrested", "rescued",
+            "erupts", "strikes", "collapses", "breaks out",
+        )
+        if old_years and not any(term in title.lower() for term in current_news_verbs):
+            return False, "historical_event_recycled"
+
+    # A page whose headline is a place/case name rather than a current development is not a daily news item.
+    evergreen_phrases = (
+        "most famous haunted house", "a case which centred", "the history of",
+        "everything you need to know", "complete guide to", "database of sightings",
+        "haunted locations", "famous cases",
+    )
+    if any(phrase in combined for phrase in evergreen_phrases):
+        return False, "evergreen_reference_content"
+
+    # Feed update timestamps are weaker than original publication timestamps.
+    # They are retained only when the headline clearly describes a current development.
+    if item.get("date_source") == "rss:updated_fallback":
+        current_signals = (
+            "announces", "announced", "reveals", "revealed", "discovers", "discovered",
+            "finds", "found", "new study", "new report", "hearing", "deadline",
+            "launches", "launched", "eruption", "earthquake", "crash", "attack",
+        )
+        if not any(term in title.lower() for term in current_signals):
+            return False, "updated_timestamp_without_news_signal"
+
+    return True, "eligible"
+
+
+def _daily_title_key(title):
+    return re.sub(r"[^a-z0-9]+", " ", str(title or "").lower()).strip()
+
+
+def _daily_is_duplicate(item, accepted):
+    """Cross-category duplicate check using normalized URLs and headline similarity."""
+    url = str(item.get("link") or "").split("#", 1)[0].rstrip("/").lower()
+    key = _daily_title_key(item.get("title"))
+    words = set(key.split())
+    for previous in accepted:
+        prev_url = str(previous.get("link") or "").split("#", 1)[0].rstrip("/").lower()
+        if url and prev_url and url == prev_url:
+            return True
+        prev_key = _daily_title_key(previous.get("title"))
+        prev_words = set(prev_key.split())
+        union = words | prev_words
+        jaccard = len(words & prev_words) / max(1, len(union))
+        if key == prev_key or jaccard >= 0.72 or SequenceMatcher(None, key, prev_key).ratio() >= 0.88:
+            return True
+    return False
+
+
 def _run_daily_job():
+    now_utc = datetime.now(timezone.utc)
     stories = []
-    seen_titles = set()
     errors = []
+    filtered = {"weak_topic_match": 0, "historical_event_recycled": 0,
+                "evergreen_reference_page": 0, "evergreen_reference_content": 0,
+                "updated_timestamp_without_news_signal": 0, "duplicate": 0}
     for category, terms in CATEGORIES.items():
         try:
             candidates, _, _ = discover_and_rank_stories(
@@ -414,27 +504,49 @@ def _run_daily_job():
                 gl="US",
                 hl="EN",
                 period="Past 24 hours",
-                limit=4,
+                limit=8,
                 max_catalog_sources=50,
                 budget_seconds=14.0,
                 enable_fallback=False,
             )
-            for item in candidates[:3]:
-                key = re.sub(r"[^a-z0-9]+", " ", item["title"].lower()).strip()
-                if not key or key in seen_titles:
+            for item in candidates:
+                eligible, reason = _daily_candidate_is_eligible(item, category, now_utc)
+                if not eligible:
+                    filtered[reason] = filtered.get(reason, 0) + 1
                     continue
-                seen_titles.add(key)
+                item = dict(item)
                 item["category"] = category
                 stories.append(item)
         except Exception as exc:
             errors.append(category + ": " + type(exc).__name__)
-    stories.sort(
-        key=lambda item: (item.get("published") != "Unknown date", item.get("published", "")),
+
+    # Deduplicate across all categories before selecting the final 15.
+    # Prefer the first topic assignment from the category-specific discovery ranking.
+    unique = []
+    for item in sorted(
+        stories,
+        key=lambda x: (
+            0 if x.get("date_source") != "rss:updated_fallback" else 1,
+            x.get("published", ""),
+        ),
+        reverse=False,
+    ):
+        if _daily_is_duplicate(item, unique):
+            filtered["duplicate"] += 1
+            continue
+        unique.append(item)
+
+    unique.sort(
+        key=lambda item: (
+            0 if item.get("date_source") == "rss:updated_fallback" else 1,
+            item.get("published", ""),
+            float(item.get("relevance_score", 0.0) or 0.0),
+        ),
         reverse=True,
     )
-    shortlist = stories[:15]
+    shortlist = unique[:15]
     message = "Some category searches failed: " + ", ".join(errors) if errors else None
-    return {"daily_stories": shortlist, "error": message}
+    return {"daily_stories": shortlist, "error": message, "quality_filters": filtered}
 
 
 def _render_job_state(job, limit=None):
