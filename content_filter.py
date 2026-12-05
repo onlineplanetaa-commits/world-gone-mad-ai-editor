@@ -326,6 +326,10 @@ def has_commerce_or_noise_signals(
 
     # 2. Non-article URL structure (do not reject aggregator wrapper links before checking)
     host = normalize_domain(url)
+    # Sasquatch Chronicles is a podcast/listener-story feed, not an independent news publisher.
+    # Its high-volume episode feed can otherwise dominate cryptid search results.
+    if host == "sasquatchchronicles.com" or host.endswith(".sasquatchchronicles.com"):
+        return True, "podcast_listener_story_source"
     if host and host not in ("news.google.com", "bing.com") and is_non_article_url(url):
         return True, "non_article_url"
 
