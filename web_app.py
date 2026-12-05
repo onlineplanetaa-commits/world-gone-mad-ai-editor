@@ -429,6 +429,63 @@ def _daily_candidate_is_eligible(item, category, now_utc):
     if not relevant or relevance_score < 0.48:
         return False, "weak_topic_match"
 
+    # Keep political policy stories out of the science desk unless the article
+    # actually reports a scientific result or research finding.
+    if category == "Science & discoveries":
+        political_context = (
+            "trump", "kennedy", "white house", "congress", "senate", "lawmakers",
+            "minister", "president", "administration", "political", "politics",
+            "fda", "government agency", "regulator",
+        )
+        policy_context = (
+            "overruled", "interference", "policy", "bans", "ban on", "appointed",
+            "dismissed", "fired", "resigns", "lawsuit", "hearing", "campaign",
+            "election", "approval", "regulation",
+        )
+        research_result = (
+            "discovers", "discovered", "finds", "found", "reveals", "revealed",
+            "identified", "identifies", "detects", "detected", "measured",
+            "observed", "new species", "new planet", "new study", "study finds",
+            "research finds", "experiment", "telescope", "fossil", "genome",
+            "breakthrough", "recipe", "material", "data show",
+        )
+        if (any(term in combined for term in political_context)
+                and any(term in combined for term in policy_context)
+                and not any(term in combined for term in research_result)):
+            return False, "political_policy_misclassified_as_science"
+
+    # Legal/criminal executions are not war reporting merely because a military
+    # court or military facility is mentioned.
+    if category == "Wars & global events":
+        legal_terms = (
+            "execution", "executed", "death sentence", "sentenced to death",
+            "court martial", "court-martial", "criminal trial", "murder conviction",
+        )
+        armed_conflict_terms = (
+            "war", "armed conflict", "battlefield", "combat", "invasion",
+            "airstrike", "missile strike", "front line", "frontline", "troops",
+            "military operation", "ceasefire", "hostilities", "shelling",
+            "drone attack", "rocket attack",
+        )
+        if any(term in combined for term in legal_terms) and not any(
+            term in combined for term in armed_conflict_terms
+        ):
+            return False, "legal_story_misclassified_as_war"
+
+    # Do not promote a tentative interpretation as an established archaeological
+    # discovery in the daily headline digest.
+    if category == "Mysteries & archaeology":
+        speculative_terms = (" may ", " might ", " could ", " suggests ", " possibly ", " potentially ")
+        concrete_findings = (
+            "unearthed", "excavated", "discovered", "reveals", "revealed",
+            "found", "identified", "uncovered", "dates to", "new inscription",
+        )
+        title_padded = " " + title.lower() + " "
+        if any(term in title_padded for term in speculative_terms) and not any(
+            term in combined for term in concrete_findings
+        ):
+            return False, "speculative_hypothesis"
+
     # Detect old incident dates embedded in a newly refreshed feed item.
     # Keep archaeology/science stories because old dates can be the subject of a genuinely new discovery.
     if category not in ("Science & discoveries", "Mysteries & archaeology"):
@@ -539,7 +596,8 @@ def _run_daily_job():
     filtered = {"weak_topic_match": 0, "historical_event_recycled": 0,
                 "evergreen_reference_page": 0, "evergreen_reference_content": 0,
                 "updated_timestamp_without_news_signal": 0, "duplicate": 0,
-                "category_limit": 0}
+                "category_limit": 0, "political_policy_misclassified_as_science": 0,
+                "legal_story_misclassified_as_war": 0, "speculative_hypothesis": 0}
     for category, terms in CATEGORIES.items():
         try:
             candidates, _, _ = discover_and_rank_stories(
@@ -548,9 +606,9 @@ def _run_daily_job():
                 gl="US",
                 hl="EN",
                 period="Past 24 hours",
-                limit=8,
-                max_catalog_sources=50,
-                budget_seconds=14.0,
+                limit=10,
+                max_catalog_sources=60,
+                budget_seconds=15.0,
                 enable_fallback=False,
             )
             for item in candidates:
@@ -592,6 +650,9 @@ def _run_daily_job():
         if len(shortlist) >= max_results:
             break
 
+    # Round-robin balancing chooses the category mix; final presentation is
+    # chronological so readers see the newest developments first.
+    shortlist.sort(key=lambda item: str(item.get("published") or ""), reverse=True)
     filtered["category_limit"] = max(0, len(unique) - len(shortlist))
     message = "Some category searches failed: " + ", ".join(errors) if errors else None
     return {"daily_stories": shortlist, "error": message, "quality_filters": filtered}
