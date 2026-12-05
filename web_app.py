@@ -660,9 +660,9 @@ def _run_daily_job():
                 hl="EN",
                 period="Past 24 hours",
                 limit=12,
-                max_catalog_sources=60,
-                budget_seconds=15.0,
-                enable_fallback=False,
+                max_catalog_sources=120,
+                budget_seconds=20.0,
+                enable_fallback=True,
             )
             accepted_for_category = 0
             for item in candidates:
@@ -703,7 +703,7 @@ def _run_daily_job():
             # fallback news aggregators enabled. This is discovery, not padding:
             # candidates still pass the same date, noise and relevance filters.
             focused_terms = supplemental_terms.get(category)
-            if accepted_for_category == 0 and focused_terms:
+            if accepted_for_category < 3 and focused_terms:
                 filtered["supplemental_searches"] += 1
                 extra, _, _ = discover_and_rank_stories(
                     category,
@@ -712,8 +712,8 @@ def _run_daily_job():
                     hl="EN",
                     period="Past 24 hours",
                     limit=12,
-                    max_catalog_sources=80,
-                    budget_seconds=9.0,
+                    max_catalog_sources=100,
+                    budget_seconds=12.0,
                     enable_fallback=True,
                 )
                 for item in extra:
