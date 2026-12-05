@@ -592,8 +592,7 @@ def _run_daily_job():
         if len(shortlist) >= max_results:
             break
 
-    selected_ids = {id(item) for item in shortlist}
-    filtered["category_limit"] = len(unique) - len(shortlist) - filtered["duplicate"]
+    filtered["category_limit"] = max(0, len(unique) - len(shortlist))
     message = "Some category searches failed: " + ", ".join(errors) if errors else None
     return {"daily_stories": shortlist, "error": message, "quality_filters": filtered}
 
