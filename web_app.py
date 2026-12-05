@@ -472,22 +472,64 @@ def _daily_title_key(title):
     return re.sub(r"[^a-z0-9]+", " ", str(title or "").lower()).strip()
 
 
+def _daily_event_tokens(item):
+    """Build a compact set of meaningful words from a headline and feed summary."""
+    text = _daily_title_key(
+        str(item.get("title") or "") + " " + str(item.get("summary") or "")
+    )
+    ignored = {
+        "about", "after", "amid", "before", "being", "could", "during", "from",
+        "have", "into", "more", "over", "says", "said", "their", "there", "these",
+        "this", "those", "through", "under", "were", "what", "when", "where",
+        "which", "while", "with", "would", "report", "reports", "news", "latest",
+        "update", "updates", "video", "photos", "watch", "today", "yesterday",
+        "archaeologists", "archaeology", "scientists", "researchers", "study",
+        "ancient", "years", "year", "discovery", "discovered",
+    }
+    return {word for word in text.split() if len(word) >= 4 and word not in ignored}
+
+
 def _daily_is_duplicate(item, accepted):
-    """Cross-category duplicate check using normalized URLs and headline similarity."""
+    """Detect duplicate coverage of one event, even when publishers rewrite headlines."""
     url = str(item.get("link") or "").split("#", 1)[0].rstrip("/").lower()
-    key = _daily_title_key(item.get("title"))
-    words = set(key.split())
+    title = _daily_title_key(item.get("title"))
+    title_words = {w for w in title.split() if len(w) >= 4}
+    event_words = _daily_event_tokens(item)
+    summary = _daily_title_key(item.get("summary"))
     for previous in accepted:
         prev_url = str(previous.get("link") or "").split("#", 1)[0].rstrip("/").lower()
         if url and prev_url and url == prev_url:
             return True
-        prev_key = _daily_title_key(previous.get("title"))
-        prev_words = set(prev_key.split())
-        union = words | prev_words
-        jaccard = len(words & prev_words) / max(1, len(union))
-        if key == prev_key or jaccard >= 0.72 or SequenceMatcher(None, key, prev_key).ratio() >= 0.88:
+
+        prev_title = _daily_title_key(previous.get("title"))
+        prev_title_words = {w for w in prev_title.split() if len(w) >= 4}
+        title_union = title_words | prev_title_words
+        title_overlap = len(title_words & prev_title_words) / max(1, len(title_union))
+
+        prev_event_words = _daily_event_tokens(previous)
+        event_union = event_words | prev_event_words
+        event_overlap = len(event_words & prev_event_words) / max(1, len(event_union))
+
+        prev_summary = _daily_title_key(previous.get("summary"))
+        summary_ratio = SequenceMatcher(None, summary, prev_summary).ratio() if summary and prev_summary else 0.0
+
+        # A strong title match is enough; otherwise require shared event-specific
+        # vocabulary plus meaningful overlap in the summaries.
+        if title == prev_title or title_overlap >= 0.68:
+            return True
+        if len(title_words & prev_title_words) >= 2 and event_overlap >= 0.24:
+            return True
+        if event_overlap >= 0.42 or summary_ratio >= 0.78:
             return True
     return False
+
+
+def _daily_rank_key(item):
+    return (
+        0 if item.get("date_source") == "rss:updated_fallback" else 1,
+        item.get("published", ""),
+        float(item.get("relevance_score", 0.0) or 0.0),
+    )
 
 
 def _run_daily_job():
@@ -496,7 +538,8 @@ def _run_daily_job():
     errors = []
     filtered = {"weak_topic_match": 0, "historical_event_recycled": 0,
                 "evergreen_reference_page": 0, "evergreen_reference_content": 0,
-                "updated_timestamp_without_news_signal": 0, "duplicate": 0}
+                "updated_timestamp_without_news_signal": 0, "duplicate": 0,
+                "category_limit": 0}
     for category, terms in CATEGORIES.items():
         try:
             candidates, _, _ = discover_and_rank_stories(
@@ -521,31 +564,36 @@ def _run_daily_job():
         except Exception as exc:
             errors.append(category + ": " + type(exc).__name__)
 
-    # Deduplicate across all categories before selecting the final 15.
-    # Prefer the first topic assignment from the category-specific discovery ranking.
+    # First remove repeated coverage of the same event across publishers/categories.
     unique = []
-    for item in sorted(
-        stories,
-        key=lambda x: (
-            1 if x.get("date_source") != "rss:updated_fallback" else 0,
-            x.get("published", ""),
-        ),
-        reverse=True,
-    ):
+    for item in sorted(stories, key=_daily_rank_key, reverse=True):
         if _daily_is_duplicate(item, unique):
             filtered["duplicate"] += 1
             continue
         unique.append(item)
 
-    unique.sort(
-        key=lambda item: (
-            0 if item.get("date_source") == "rss:updated_fallback" else 1,
-            item.get("published", ""),
-            float(item.get("relevance_score", 0.0) or 0.0),
-        ),
-        reverse=True,
-    )
-    shortlist = unique[:15]
+    # Balance the digest: no category can occupy more than three of the 15 slots.
+    # Round-robin selection gives underrepresented topics a chance before a
+    # high-volume category receives its second or third slot.
+    by_category = {}
+    for item in unique:
+        by_category.setdefault(item.get("category", "Other"), []).append(item)
+    for category_items in by_category.values():
+        category_items.sort(key=_daily_rank_key, reverse=True)
+
+    shortlist = []
+    max_per_category = 3
+    max_results = 15
+    for slot in range(max_per_category):
+        for category in CATEGORIES:
+            category_items = by_category.get(category, [])
+            if slot < len(category_items) and len(shortlist) < max_results:
+                shortlist.append(category_items[slot])
+        if len(shortlist) >= max_results:
+            break
+
+    selected_ids = {id(item) for item in shortlist}
+    filtered["category_limit"] = len(unique) - len(shortlist) - filtered["duplicate"]
     message = "Some category searches failed: " + ", ".join(errors) if errors else None
     return {"daily_stories": shortlist, "error": message, "quality_filters": filtered}
 
