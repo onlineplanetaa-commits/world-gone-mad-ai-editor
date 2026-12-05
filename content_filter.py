@@ -50,24 +50,35 @@ COMMERCE_AND_PRODUCT_TERMS = (
     "buy now", "add to cart", "in stock", "free shipping", "sale price",
     "shop now", "for sale", "price & history", "product details", "product page",
     "new arrivals", "gift ideas", "gift guide", "luxury gifts", "holiday gifts", "christmas gifts", "best deals", "save %",
-    "sku ", "model #", "part #", "item #", "price:", "$",
+    "tundra 35", "hard cooler", "yeti cooler", "yeti rambler", "down to just", "% off", "black friday", "cyber monday",
+    "cube 5x5", "speed cube", "speedcube", "14-pack", "12-pack", "6-pack", "foreo",
+    "face mask", "cross stitch", "embroidery", "tattoo", "sweater", "pendant", "pendants",
+    "necklace", "scolymia", "world wide corals", "coral frag",
+    "card game", "the card game", "board game", "scenario pack", "expansion pack", "tabletop game",
+    "discount code", "promo code", "sku ", "model #", "part #", "item #", "price:", "$",
 )
 
 # Gaming, music, movie/TV catalogs, tours, jobs, finance, and spam signals
 NON_EDITORIAL_NOISE_TERMS = (
     "gta 6", "gta vi", "grand theft auto", "video game", "videogame", "gaming",
     "gameplay", "playstation", "ps5", "ps4", "xbox", "nintendo", "steam game",
-    "on steam", "game on steam", "fortnite", "minecraft", "call of duty",
+    "on steam", "game on steam", "steam wishlist", "fortnite", "minecraft", "call of duty",
     "game release", "gaming storyline", "game guide", "walkthrough",
+    "point-and-click", "photography adventure", "gamers who",
     "game mod", "pc mod", "minecraft mod", "skyrim mod", "gta mod", "nexus mods",
     "dlc", "esports", "esports tournament", "grand final", "palutena", "dreamleague",
-    "game merchandise", "gaming merch",
+    "game merchandise", "gaming merch", "asmodee",
     "spotify", "soundcloud", "soundcloud track", "bandcamp", "apple music",
     "album", "vinyl", "reissue", "record label", "tracklist", "discography",
-    "music video", "single release", "concert tour", "tour dates",
+    "eu distro", "us distro", "distro",
+    "music video", "single release", "concert tour", "tour dates", "tribute to",
     "movie review", "film review", "book review", "theatre review", "theater review",
+    "horror film", "horror films", "horror movie", "horror movies", "short film",
+    "found footage", "film festival", "literature quiz", "trivia quiz",
+    "paranormal activity", "time-travel adventure", "book launch", "author interview",
     "box office", "in theaters", "select theaters", "movie trailer", "film trailer",
     "tv series", "television series", "where to watch", "streaming on",
+    "free tv shows", "free tv", "watch free", "stream free", "tubi",
     "netflix", "hulu", "disney+", "episode guide", "cast and crew",
     "stage production", "theatre production", "theater production", "soundtrack",
     "audiobook", "audio book", "hörbuch", "bookstore", "bookseller", "book edition",
@@ -77,8 +88,10 @@ NON_EDITORIAL_NOISE_TERMS = (
     "ghost tour", "witch tour", "walking tour", "history tour", "investigation tour",
     "tour tickets", "buy tickets", "tickets available", "eventbrite", "book now",
     "register now", "ghost hunt", "ghost hunting event", "haunted rooms america",
-    "wild west wednesdays", "what's on", "whats on", "museum event",
-    "job opening", "job listing", "job at", "career opportunity", "now hiring",
+    "ghost adventures", "us ghost adventures", "travel experiences", "talk and q&a",
+    "wild west wednesdays", "what's on", "whats on", "museum event", "100th birthday",
+    "alien-themed", "themed restaurant", "vegan restaurant",
+    "job opening", "job listing", "job at", "sales manager at", "career opportunity", "now hiring",
     "employment opportunity", "apply now", "university application",
     "sponsored content", "paid post", "partner content", "advertisement", "advertorial",
     "horoscope", "full moon calendar", "moon phases", "half marathon", "fun run",
@@ -87,7 +100,7 @@ NON_EDITORIAL_NOISE_TERMS = (
 )
 
 # Regex patterns for episode numbers, SKU codes, price tags, etc.
-_EPISODE_RE = re.compile(r"\b(?:ep|episode)\s*#?\s*\d+\b", re.I)
+_EPISODE_RE = re.compile(r"\b(?:ep|episode)\s*#?\s*\d+\b|\bs\d{1,2}\s*[:x-]?\s*e\d{1,3}\b", re.I)
 _PRICE_RE = re.compile(r"(?:^|\s)(?:\$|£|€)\s?\d+(?:\.\d{2})?(?:\s|$)")
 _SKU_RE = re.compile(r"\b(?:sku|asin|upc)\s*(?::|#|-|\s)\s*[a-z0-9]{5,}\b", re.I)
 
@@ -97,10 +110,14 @@ ACCIDENTAL_KEYWORD_TRAPS = {
         "invasive alien", "invasive species", "alien plant", "alien plants",
         "alien weed", "alien insect", "non-native alien",
         "illegal alien", "illegal aliens", "undocumented alien", "enemy alien",
-        "alien enemies", "resident alien", "alienate", "alienated", "alienation",
-        "ufo (band)", "ufo band", "ufo catcher", "ufo spinning", "ufo burger",
+        "alien enemies", "resident alien", "alien smuggling", "unaccompanied alien",
+        "alien child program", "deportation", "immigration fraud",
+        "alienate", "alienated", "alienation", "alien-themed",
+        "project hail mary", "alien language",
+        "uap inc", "ufo (band)", "ufo band", "ufo catcher", "ufo spinning", "ufo burger",
         "ufo grill", "ufo sled", "ufo led", "ufo high bay", "ufo lamp",
         "ufo ceiling light", "ufo shop light", "ufo night light", "ufo desk lamp",
+        "joint production with ukraine", "combat drone", "fpv drone", "military drone contract",
     ),
     "Paranormal": (
         "ghost kitchen", "ghost kitchens", "ghosting", "ghosted", "ghost writer",
@@ -108,44 +125,60 @@ ACCIDENTAL_KEYWORD_TRAPS = {
         "ghost pepper", "ghostface", "ghostbusters", "ghost of tsushima",
         "ghost of yotei", "holy ghost", "give up the ghost", "spirit airlines",
         "team spirit", "holiday spirit", "christmas spirit",
+        "paranormal activity", "ghost adventures", "us ghost adventures",
         "witch hunt", "witch-hunt", "political witch hunt",
+        "haunting phone call", "haunting call", "haunting confession",
+        "haunting final", "haunting last", "haunting reminder",
+        "haunting power", "haunting portrait", "haunting photographs", "haunting photos",
+        "haunting memory", "haunting words", "haunting image", "haunting voice",
     ),
     "Strange events & creatures": (
         "monster energy", "monster truck", "monster hunter", "cookie monster",
         "pocket monster", "creature comforts", "creature feature",
+        "yeti cooler", "yeti's", "yeti rambler", "hard cooler", "tundra 35",
+        "neanderthal", "neanderthals", "human species", "ancient people",
+        "hominin", "hominid", "stone age", "bronze age", "iron age",
+        "archaeologists", "archaeological excavation", "ancient tomb", "pharaoh",
     ),
 }
 
-# Topic signal & context definitions for editorial verification
+# Topic signal & context definitions for editorial verification (strictly 3 active topics)
 TOPIC_KEYWORDS = {
     "UFOs & unexplained": {
         "primary": (
             "ufo", "ufos", "uap", "uaps", "unidentified aerial", "unidentified anomalous",
             "unidentified flying", "flying saucer", "extraterrestrial", "non-human intelligence",
-            "non-human", "nhi", "alien", "aliens", "alien encounter", "abduction", "roswell",
+            "non-human", "nhi", "alien", "aliens", "alien encounter", "alien life",
+            "alien spacecraft", "abduction", "roswell",
             "area 51", "aaro", "aatip", "aawsap", "immaculate constellation", "skywatcher",
             "sol foundation", "nuforc", "mufon", "majestic 12", "jal flight 1628",
-            "drone swarm", "mystery drone", "mystery drones", "drone mystery",
+            "drone mystery", "mystery drone", "mystery drones",
             "unidentified drone", "unidentified drones", "unknown drone", "drone incursion",
             "crash retrieval", "transmedium", "tic tac", "tic-tac", "glowing orb",
+            "glowing craft", "mysterious craft", "flying craft",
             "metallic orb", "orb sighting", "sky sighting", "flying object", "aerial object",
             "aerial anomaly", "mysterious lights", "strange lights", "ufo disclosure",
             "uap disclosure", "alien disclosure", "ufo sighting", "uap sighting",
-            "pentagon ufo", "pentagon uap", "declassified ufo", "declassified uap",
+            "ufo files", "uap files", "pentagon ufo", "pentagon uap",
+            "declassified ufo", "declassified uap",
             "нло", "неопознанный объект", "неопознанный летающий", "странные огни",
         ),
         "editorial_context": (
-            "uap", "ufo", "unidentified aerial", "unidentified anomalous", "unidentified flying",
-            "flying object", "sighting", "sightings", "sighted", "pentagon", "congress",
+            "sighting", "sightings", "sighted", "pentagon", "congress",
             "lawmakers", "senate", "senator", "oversight", "hearing", "whistleblower",
             "declassified", "classified", "foia", "disclosure", "radar", "sonar", "flir",
             "pilot", "pilots", "airspace", "airport", "nuclear", "military", "navy",
-            "air force", "dod", "dia", "cia", "faa", "norad", "usaf", "raf", "mod",
-            "witness", "witnesses", "footage", "video", "photos", "orb", "craft", "object",
-            "phenomenon", "phenomena", "anomaly", "investigation", "report", "records",
-            "files", "documents", "researchers", "scientists", "nasa", "aaro", "nuforc",
+            "air force", "dod", "dia", "cia", "fbi", "federal", "task force",
+            "faa", "norad", "usaf", "raf", "mod",
+            "witness", "witnesses", "footage", "video", "photos", "craft", "object",
+            "phenomenon", "phenomena", "anomaly", "investigation", "investigate",
+            "report", "reports", "reported", "records", "files", "documents",
+            "exposed", "exposes", "secrets", "secret", "claims", "claim",
+            "testimony", "bombshell", "return", "returns", "terrorize",
+            "fleet", "fleets", "swarm", "swarms", "unseen", "newly", "released",
+            "researchers", "scientists", "nasa", "aaro", "nuforc", "documentary",
             "mufon", "symposium", "study", "encounter", "spotted", "filmed", "captured",
-            "lights in the sky", "mysterious lights", "strange lights", "mystery",
+            "lights in the sky", "mystery",
         ),
     },
     "Paranormal": {
@@ -162,12 +195,13 @@ TOPIC_KEYWORDS = {
         ),
         "editorial_context": (
             "sighting", "sightings", "sighted", "investigation", "investigated",
-            "investigators", "evidence", "footage", "photo", "camera", "cctv",
+            "investigators", "evidence", "footage", "video", "photo", "camera", "cctv",
+            "doorbell", "ring camera", "captured", "caught",
             "encounter", "reported", "report", "reports", "witness", "witnesses",
             "research", "study", "scientist", "researcher", "discovery", "folklore",
-            "legend", "historical", "unexplained", "phenomenon", "phenomena",
-            "archive", "case", "record", "museum", "castle", "mansion", "survey",
-            "mystery", "mysterious", "bizarre", "strange",
+            "legend", "historical", "phenomenon", "phenomena",
+            "archive", "case", "record", "files", "museum", "castle", "mansion", "survey",
+            "police", "residents", "locals", "viral", "mystery", "mysterious", "bizarre", "strange",
         ),
     },
     "Strange events & creatures": {
@@ -183,83 +217,22 @@ TOPIC_KEYWORDS = {
             "giant octopus", "oarfish", "weird animal", "unexplained event",
             "strange phenomenon", "high strangeness", "mystery boom", "skyquake",
             "ball lightning", "fireball", "meteor", "sinkhole", "anomaly",
-            "rare animal", "rare creature", "bizarre creature", "unusual sighting",
+            "rare animal", "rare creature", "rare sea creature", "bizarre creature", "unusual sighting",
             "creatures", "существо", "чудовище", "монстр", "криптид", "новый вид",
         ),
         "editorial_context": (
-            "sighting", "discovered", "discovery", "described", "found",
-            "washed ashore", "captured", "footage", "camera", "scientists",
-            "researchers", "biologist", "marine", "wildlife", "expedition",
-            "ocean", "deep-sea", "canyon", "investigation", "report", "reported",
+            "sighting", "sightings", "discovered", "discovery", "described", "found",
+            "washed ashore", "shore", "shores", "coast", "beach", "captured", "caught",
+            "footage", "video", "camera", "cctv", "scientists", "experts",
+            "researchers", "biologist", "biologists", "marine", "wildlife", "expedition",
+            "ocean", "deep-sea", "lake", "forest", "woods", "canyon", "investigation",
+            "report", "reports", "reported", "feds", "files", "documentary", "viral",
             "witness", "study", "unusual", "rare", "mystery", "mysterious",
-            "bizarre", "unexplained", "species", "taxonomy",
-        ),
-    },
-    "Disasters & extreme events": {
-        "primary": (
-            "earthquake", "earthquakes", "tsunami", "volcano", "volcanic", "eruption",
-            "lava", "caldera", "flood", "flooding", "flash flood", "wildfire", "bushfire",
-            "hurricane", "typhoon", "cyclone", "tornado", "landslide", "mudslide",
-            "avalanche", "sinkhole", "meteor", "fireball", "solar storm",
-            "geomagnetic storm", "severe weather", "extreme weather", "disaster",
-            "quake", "seismic", "tremor", "aftershock", "magnitude", "blizzard",
-            "heatwave", "heat wave", "drought", "storm surge",
-        ),
-        "editorial_context": (
-            "magnitude", "usgs", "gdacs", "noaa", "evacuated", "evacuation", "warning",
-            "alert", "advisory", "damage", "destroyed", "victims", "emergency",
-            "eruption", "ash", "storm", "impact", "struck", "hit", "authorities",
-            "officials", "report", "observatory", "geological", "depth", "km",
-            "region", "coast", "residents", "scientist", "climate", "weather",
-        ),
-    },
-    "Wars & global events": {
-        "primary": (
-            "war", "conflict", "missile", "airstrike", "drone strike", "invasion",
-            "ceasefire", "military", "frontline", "troops", "battlefield", "airspace",
-            "air defense", "defense", "sanctions", "geopolitical", "artillery", "navy",
-        ),
-        "editorial_context": (
-            "ministry", "officials", "forces", "strike", "attack", "reported", "security",
-            "treaty", "negotiations", "pentagon", "nato", "un ", "command",
-        ),
-    },
-    "Science & discoveries": {
-        "primary": (
-            "discovery", "discovered", "breakthrough", "astronomy", "astronomers",
-            "astrophysics", "exoplanet", "black hole", "galaxy", "nebula", "cosmos",
-            "nasa", "esa", "james webb", "jwst", "hubble", "telescope", "spacecraft",
-            "rover", "asteroid", "comet", "interstellar", "new species", "fossil",
-            "study finds", "researchers", "scientists", "quantum", "fusion", "archaeolog",
-            "physics", "particle", "dna", "genome", "evolution", "planet", "moon", "mars",
-        ),
-        "editorial_context": (
-            "study", "research", "journal", "published", "university", "observatory",
-            "mission", "data", "evidence", "experiment", "team", "found", "scientists",
-            "astronomers", "researchers", "space", "science",
-        ),
-    },
-    "Mysteries & archaeology": {
-        "primary": (
-            "archaeology", "archaeological", "archaeologist", "archaeologists",
-            "excavation", "excavated", "unearthed", "ancient", "tomb", "burial",
-            "sarcophagus", "mummy", "ruins", "temple", "palace", "lost city",
-            "artifact", "artefact", "shipwreck", "bronze age", "iron age", "stone age",
-            "neolithic", "paleolithic", "mesolithic", "ice age", "prehistoric",
-            "roman", "egyptian", "egypt", "pharaoh", "mayan", "aztec", "inca",
-            "medieval", "viking", "celtic", "greek", "historical mystery",
-            "ancient mystery", "megalith", "megalithic", "stonehenge", "pyramid",
-            "inscription", "petroglyph", "geoglyph", "mosaic", "fresco", "hoard",
-            "cemetery", "catacomb", "fossil", "skeleton",
-        ),
-        "editorial_context": (
-            "archaeologists", "excavated", "discovered", "discovery", "unearthed",
-            "century", "years old", "site", "museum", "researchers", "study",
-            "heritage", "history", "historical", "artifacts", "remains", "found",
-            "ancient", "analysis",
+            "bizarre", "unexplained", "taxonomy", "el nino",
         ),
     },
 }
+
 
 
 def extract_embedded_target_url(url: str) -> str:
@@ -385,8 +358,20 @@ def has_commerce_or_noise_signals(
     if _EPISODE_RE.search(title_l):
         return True, "podcast_or_tv_episode"
 
-    # Reject obvious game / store publishers by name/host
-    if any(re.search(rf"\b{tok}\b", source_l) for tok in ("games", "gaming", "soundcloud", "spotify", "etsy", "amazon", "walmart", "ebay", "ticketmaster")):
+    # Reject obvious game / store / book-review / social / horror-zine publishers by name/host
+    if source_l in (
+        "instagram", "facebook", "youtube", "linkedin", "x", "twitter", "tiktok",
+        "reddit", "pinterest", "threads", "snapchat", "tubi", "pluto tv",
+        "thecubicle", "morningsave", "world wide corals", "edmtrain", "axs",
+        "ladders", "tickeron", "nuclear blast records", "providersearch.com",
+        "asmodee usa", "asmodee", "hiraeth records",
+    ) or source_l.endswith(" records") or any(
+        tok in source_l
+        for tok in (
+            "xbox", "playstation", "gamer", "esports", "nexusmods", "rue morgue",
+            "booktrib", "box office mojo", "goodreads", "ticketmaster", "eventbrite",
+        )
+    ) or any(re.search(rf"\b{tok}\b", source_l) for tok in ("games", "gaming", "soundcloud", "spotify", "etsy", "amazon", "walmart", "ebay")):
         return True, "non_editorial_publisher"
 
     return False, ""
@@ -401,7 +386,7 @@ def evaluate_topic_relevance(
     from_thematic_section: bool = False,
     strict_source: bool = True,
 ) -> tuple[bool, float, str]:
-    """Evaluate whether an article genuinely matches the requested UI topic.
+    """Evaluate whether an article genuinely matches one of the 3 active UI topics.
 
     Returns (is_relevant, relevance_score_0_to_1, reason).
     """
@@ -416,9 +401,40 @@ def evaluate_topic_relevance(
         if _contains_keyword(text, trap):
             return False, 0.0, f"accidental_trap:{trap}"
 
+    # Guard Paranormal against true-crime/murder headlines using figurative words like "haunting" or "spirit"
+    if ui_topic == "Paranormal":
+        crime_markers = (
+            "murdered", "murder trial", "homicide", "serial killer", "manslaughter",
+            "dating app", "bumble", "domestic violence", "killed his", "killed her",
+            "dahmer", "tragic photographs", "victims captured",
+        )
+        explicit_paranormal_markers = (
+            "paranormal", "ghost", "poltergeist", "supernatural",
+            "apparition", "exorcism", "haunted", "shadow figure",
+        )
+        if any(_contains_keyword(text, c) for c in crime_markers) and not any(
+            _contains_keyword(text, p) for p in explicit_paranormal_markers
+        ):
+            return False, 0.0, "accidental_trap:true_crime_metaphor"
+
+    if ui_topic == "UFOs & unexplained":
+        defense_war_markers = (
+            "ukraine", "russia", "nato", "finland", "artillery", "frontline",
+            "defense contractor", "military aid", "arms deal", "munitions",
+        )
+        explicit_ufo_markers = (
+            "ufo", "uap", "unidentified aerial", "unidentified anomalous",
+            "unidentified flying", "extraterrestrial", "non-human intelligence",
+            "mystery drone", "mystery drones", "aaro",
+        )
+        if any(_contains_keyword(text, w) for w in defense_war_markers) and not any(
+            _contains_keyword(text, u) for u in explicit_ufo_markers
+        ):
+            return False, 0.0, "accidental_trap:defense_war_drone"
+
     spec = TOPIC_KEYWORDS.get(ui_topic)
     if not spec:
-        return True, 0.6, "default_topic"
+        return False, 0.0, "unsupported_topic"
 
     primary_terms = spec["primary"]
     context_terms = spec["editorial_context"]

@@ -245,7 +245,14 @@ Status: <strong>{{active_job.status|upper}}</strong> · Job ID: <code>{{active_j
 {% endif %}
 {% if daily_stories is not none %}
 <section class="panel"><h2>Today’s research shortlist</h2>
-<p class="muted">Top candidates found across all topics in the past 24 hours. Ranking is based on recency and thematic relevance, not AI verification.</p>
+<p class="muted">Top candidates found across the 3 active topics in the past 24 hours. Ranking is based on recency and thematic relevance, not AI verification.</p>
+{% if daily_diagnostics %}
+<div class="checks" style="margin:12px 0"><strong>Per-topic discovery diagnostics (Past 24h)</strong>
+{% for tname, td in daily_diagnostics.items() %}
+<p class="muted"><strong>{{tname}}</strong> · Sources: {{td.sources_completed}}/{{td.sources_queried}} · RSS feeds: {{td.feeds_succeeded}}/{{td.feeds_attempted}} ({{td.rss_results_accepted}} acc) · Sections: {{td.sections_succeeded}}/{{td.sections_attempted}} ({{td.section_results_accepted}} acc) · Google News: {{td.google_results_accepted}}/{{td.google_results_raw}} (err: {{td.google_errors}}) · Bing News: {{td.bing_results_accepted}}/{{td.bing_results_raw}} (err: {{td.bing_errors}}) · Scanned: {{td.raw_items_scanned}} · Rejected: {{td.rejected_total}} · Accepted: {{td.accepted_daily}} · Errors/Timeouts: {{td.error_count}}/{{td.timeout_count}} ({{td.elapsed_seconds}}s)</p>
+{% endfor %}
+</div>
+{% endif %}
 {% if daily_stories %}
 {% for s in daily_stories %}
 <article class="story"><h3>{{loop.index}}. {{s.title}}</h3><div class="meta">{{s.category}} · {{s.published}} · {{s.source}}{% if s.publisher_domain %} · {{s.publisher_domain}}{% endif %}{% if s.feed_provider %} · {{s.feed_provider}}{% endif %}</div>
@@ -257,8 +264,11 @@ Status: <strong>{{active_job.status|upper}}</strong> · Job ID: <code>{{active_j
 {% endif %}
 {% if searched %}
 <section><h2>Research results: {{category}}</h2>
+{% if search_stats %}
+<p class="muted">Scanned thematic sections, RSS/Atom feeds, sitemaps, Google News and Bing News ({{search_stats.catalog_sources_queried}} of {{search_stats.catalog_sources_available}} topic sources checked, {{search_stats.catalog_sources_completed}} completed · RSS: {{search_stats.feeds_succeeded}}/{{search_stats.feeds_attempted}} ({{search_stats.get('rss_results_accepted', 0)}} acc) · Sections: {{search_stats.sections_succeeded}}/{{search_stats.sections_attempted}} ({{search_stats.get('section_results_accepted', 0)}} acc) · Google News: {{search_stats.get('google_results_accepted', 0)}}/{{search_stats.get('google_results_raw', 0)}} (err: {{search_stats.get('google_errors', 0)}}) · Bing News: {{search_stats.get('bing_results_accepted', 0)}}/{{search_stats.get('bing_results_raw', 0)}} (err: {{search_stats.get('bing_errors', 0)}}) · Scanned: {{search_stats.get('raw_items_scanned', 0)}} · Qualified: {{search_stats.total_qualified_found}}, showing {{search_stats.displayed_count}} · Errors/Timeouts: {{search_stats.error_count}}/{{search_stats.timeout_count}} in {{search_stats.elapsed_seconds}}s). Commerce, gaming, music, social networks and ua-stena.info are excluded. {% if filtered_count %}{{filtered_count}} irrelevant or out-of-range items were skipped{% if search_stats.drop_reasons %} (off-topic: {{search_stats.drop_reasons.get('off_topic', 0)}}, out-of-range: {{search_stats.drop_reasons.get('out_of_date_range', 0)}}, unknown date: {{search_stats.unknown_date_count}}, noise: {{search_stats.drop_reasons.get('commerce_or_noise', 0)}}, duplicates: {{search_stats.duplicate_count}}, ua-stena: {{search_stats.drop_reasons.get('ua_stena_blocked', 0)}}){% endif %}.{% endif %} Verify event dates, evidence and independent coverage.</p>
+{% endif %}
 {% if stories %}
-<p class="muted">Scanned thematic sections, RSS/Atom feeds and sitemaps{% if search_stats %} ({{search_stats.catalog_sources_queried}} of {{search_stats.catalog_sources_available}} topic sources checked, {{search_stats.catalog_sources_completed}} completed{% if search_stats.feeds_attempted %} · RSS feeds: {{search_stats.feeds_succeeded}}/{{search_stats.feeds_attempted}}{% endif %}{% if search_stats.sections_attempted %} · sections: {{search_stats.sections_succeeded}}/{{search_stats.sections_attempted}}{% endif %}{% if search_stats.total_qualified_found %} · {{search_stats.total_qualified_found}} qualified stories found, showing top {{search_stats.displayed_count}}{% endif %}{% if search_stats.error_count or search_stats.timeout_count %} · errors: {{search_stats.error_count}}, timeouts: {{search_stats.timeout_count}}{% endif %}{% if search_stats.used_fallback %}, plus filtered fallback search{% endif %} in {{search_stats.elapsed_seconds}}s){% endif %}. Commerce, gaming, music, social networks and ua-stena.info are excluded. {% if filtered_count %}{{filtered_count}} irrelevant or out-of-range items were skipped{% if search_stats and search_stats.drop_reasons %} (off-topic: {{search_stats.drop_reasons.get('off_topic', 0)}}, out-of-range: {{search_stats.drop_reasons.get('out_of_date_range', 0)}}, unknown date: {{search_stats.unknown_date_count}}, noise: {{search_stats.drop_reasons.get('commerce_or_noise', 0)}}, duplicates: {{search_stats.duplicate_count}}, ua-stena: {{search_stats.drop_reasons.get('ua_stena_blocked', 0)}}){% endif %}.{% endif %} Verify event dates, evidence and independent coverage.</p>{% for s in stories %}
+{% for s in stories %}
 <article class="story">{% if s.thumbnail %}<p><a href="{{s.link}}" target="_blank" rel="noopener noreferrer"><img src="{{s.thumbnail}}" alt="" style="max-width:100%;height:auto;border-radius:6px"></a></p>{% endif %}<h3>{{loop.index}}. {{s.title}}</h3>
 <p>{{s.summary|striptags|truncate(500)}}</p>
 <div class="meta">Published: {{s.published}}{% if s.date_source and s.date_source != 'unknown' %} ({{s.date_source}}){% endif %} · Source: {{s.source}}{% if s.publisher_domain %} · {{s.publisher_domain}}{% endif %}{% if s.feed_provider %} · {{s.feed_provider}}{% endif %}</div>
@@ -369,7 +379,7 @@ def render_page(**kwargs):
         "categories": list(CATEGORIES), "regions": list(REGIONS), "ranges": list(RANGES),
         "category": "UFOs & unexplained", "region": "Worldwide",
         "period": "Past 7 days", "date_from": "", "date_to": "", "limit": 15, "searched": False,
-        "stories": [], "daily_stories": None, "filtered_count": 0, "search_stats": None,
+        "stories": [], "daily_stories": None, "daily_diagnostics": None, "filtered_count": 0, "search_stats": None,
         "active_job": None, "job_reused": False,
         "catalog_stats": get_catalog_stats(),
         "draft": None, "analysis_report": None, "error": None, "source_link": None,
@@ -400,7 +410,9 @@ def _run_search_job(category, terms, gl, hl, period, date_from, date_to):
 
 
 def _daily_candidate_is_eligible(item, category, now_utc):
-    """Reject stale evergreen pages and weak cross-topic matches from the 24-hour digest."""
+    """Reject stale evergreen pages, unrelated politics/war/general science, and weak matches from the 24h digest."""
+    if category not in CATEGORIES:
+        return False, "unsupported_category"
     title = str(item.get("title") or "").strip()
     summary = str(item.get("summary") or "").strip()
     link = str(item.get("link") or "").strip()
@@ -408,45 +420,22 @@ def _daily_candidate_is_eligible(item, category, now_utc):
     if not title or not link:
         return False, "missing_title_or_link"
 
-    # Do not treat military construction/procurement as an armed-conflict story.
-    if category == "Wars & global events":
-        infrastructure_terms = (
-            "data center", "data centre", "power plant", "power generation",
-            "commercial power", "request for proposals", "construction contract",
-            "build on army bases", "army installations",
-        )
-        conflict_terms = (
-            "attack", "airstrike", "missile", "invasion", "war", "combat",
-            "battle", "troops", "ceasefire", "shelling", "drone strike",
-        )
-        if any(term in combined for term in infrastructure_terms) and not any(
-            term in combined for term in conflict_terms
-        ):
-            return False, "military_infrastructure_not_conflict"
-
-    # Political incidents involving airspace or leaflet drops are not science news.
-    if category == "Science & discoveries":
-        political_incident_terms = (
-            "leaflet", "airspace violation", "violated its airspace",
-            "counterrevolutionary provocation", "diplomatic protest",
-        )
-        if any(term in combined for term in political_incident_terms):
-            return False, "political_incident_misclassified_as_science"
-
-    # Routine materials analysis is not automatically a historical mystery.
-    if category == "Mysteries & archaeology":
-        routine_archaeology_terms = (
-            "iron ingots analyzed", "iron ingots analysed", "archaeometry",
-            "chemical analysis of iron", "metallurgical analysis",
-        )
-        mystery_context_terms = (
-            "mysterious", "mystery", "unknown", "lost", "forgotten",
-            "undeciphered", "inscription", "ancient kingdom", "hidden tomb",
-        )
-        if any(term in combined for term in routine_archaeology_terms) and not any(
-            term in combined for term in mystery_context_terms
-        ):
-            return False, "routine_archaeology_not_mystery"
+    # Reject unrelated war/political/diplomatic drone or airspace news that lacks explicit UFO/paranormal/cryptid focus.
+    war_political_terms = (
+        "airspace violation", "violated its airspace", "missile strike",
+        "drone strike", "airstrike", "ceasefire", "frontline", "front line",
+        "artillery", "ballistic missile", "election campaign", "tariff",
+    )
+    explicit_three_topic_markers = (
+        "ufo", "uap", "unidentified aerial", "unidentified anomalous",
+        "unidentified flying", "extraterrestrial", "non-human intelligence",
+        "paranormal", "ghost", "poltergeist", "haunting", "bigfoot",
+        "sasquatch", "cryptid", "sea monster", "loch ness", "mothman",
+    )
+    if any(term in combined for term in war_political_terms) and not any(
+        term in combined for term in explicit_three_topic_markers
+    ):
+        return False, "unrelated_war_or_politics"
 
     # A fresh feed timestamp does not turn a reference page into breaking news.
     path = urlparse(link).path.lower()
@@ -457,105 +446,60 @@ def _daily_candidate_is_eligible(item, category, now_utc):
     if any(token in path for token in evergreen_paths):
         return False, "evergreen_reference_page"
 
-    # Re-run the shared editorial topic classifier at the digest boundary.
+    # Respect source channel: thematic sections & specialist feeds already provide thematic context,
+    # while broad news feeds & Google/Bing search require strict topic + editorial verification.
+    discovery_type = str(item.get("discovery_type") or "")
+    is_specialist = discovery_type in ("thematic_section", "specialist_rss")
     relevant, relevance_score, _ = evaluate_topic_relevance(
         category, title=title, summary=summary, url=link,
-        from_thematic_section=False, strict_source=True,
+        from_thematic_section=is_specialist, strict_source=not is_specialist,
     )
-    if not relevant or relevance_score < 0.48:
+    min_score = 0.42 if is_specialist else 0.45
+    if not relevant or relevance_score < min_score:
         return False, "weak_topic_match"
 
-    # Keep political policy stories out of the science desk unless the article
-    # actually reports a scientific result or research finding.
-    if category == "Science & discoveries":
-        political_context = (
-            "trump", "kennedy", "white house", "congress", "senate", "lawmakers",
-            "minister", "president", "administration", "political", "politics",
-            "fda", "government agency", "regulator",
-        )
-        policy_context = (
-            "overruled", "interference", "policy", "bans", "ban on", "appointed",
-            "dismissed", "fired", "resigns", "lawsuit", "hearing", "campaign",
-            "election", "approval", "regulation",
-        )
-        research_result = (
-            "discovers", "discovered", "finds", "found", "reveals", "revealed",
-            "identified", "identifies", "detects", "detected", "measured",
-            "observed", "new species", "new planet", "new study", "study finds",
-            "research finds", "experiment", "telescope", "fossil", "genome",
-            "breakthrough", "recipe", "material", "data show",
-        )
-        if (any(term in combined for term in political_context)
-                and any(term in combined for term in policy_context)
-                and not any(term in combined for term in research_result)):
-            return False, "political_policy_misclassified_as_science"
+    # Reject obvious historical throwbacks/anniversaries without killing breaking 2026 articles
+    # that merely cite prior context years (e.g. "drones that terrorized Americans in 2024 may be back").
+    throwback_phrases = (
+        "on this day", "years ago today", "anniversary of", "look back at",
+        "looking back at", "in history", "archive footage from",
+    )
+    current_news_signals = (
+        "announces", "announced", "reveals", "revealed", "discovers", "discovered",
+        "finds", "found", "releases", "released", "publishes", "published",
+        "declassifies", "declassified", "exposes", "exposed",
+        "investigation", "hearing", "report", "reports", "deadline", "arrested", "rescued",
+        "return", "returns", "back", "again", "new", "newly", "latest", "update",
+        "sighting", "spotted", "filmed", "captured", "witness", "claims", "claim",
+        "files", "documents", "video", "footage", "probe", "inquiry", "study",
+        "theory", "congress", "lawmakers", "senate", "bill", "task force", "bombshell",
+    )
+    title_l = title.lower()
+    has_current_signal = any(term in title_l for term in current_news_signals)
+    if any(phrase in combined for phrase in throwback_phrases) and not has_current_signal:
+        return False, "historical_event_recycled"
 
-    # Legal/criminal executions are not war reporting merely because a military
-    # court or military facility is mentioned.
-    if category == "Wars & global events":
-        legal_terms = (
-            "execution", "executed", "death sentence", "sentenced to death",
-            "court martial", "court-martial", "criminal trial", "murder conviction",
-        )
-        armed_conflict_terms = (
-            "war", "armed conflict", "battlefield", "combat", "invasion",
-            "airstrike", "missile strike", "front line", "frontline", "troops",
-            "military operation", "ceasefire", "hostilities", "shelling",
-            "drone attack", "rocket attack",
-        )
-        if any(term in combined for term in legal_terms) and not any(
-            term in combined for term in armed_conflict_terms
-        ):
-            return False, "legal_story_misclassified_as_war"
+    title_old_years = [
+        int(y) for y in re.findall(r"\b(?:19|20)\d{2}\b", title_l)
+        if int(y) < now_utc.year - 1
+    ]
+    if title_old_years and not has_current_signal:
+        return False, "historical_event_recycled"
 
-    # Do not promote a tentative interpretation as an established archaeological
-    # discovery in the daily headline digest.
-    if category == "Mysteries & archaeology":
-        speculative_terms = (" may ", " might ", " could ", " suggests ", " possibly ", " potentially ")
-        concrete_findings = (
-            "unearthed", "excavated", "discovered", "reveals", "revealed",
-            "found", "identified", "uncovered", "dates to", "new inscription",
-        )
-        title_padded = " " + title.lower() + " "
-        if any(term in title_padded for term in speculative_terms) and not any(
-            term in combined for term in concrete_findings
-        ):
-            return False, "speculative_hypothesis"
-
-    # Detect old incident dates embedded in a newly refreshed feed item.
-    # Keep archaeology/science stories because old dates can be the subject of a genuinely new discovery.
-    if category not in ("Science & discoveries", "Mysteries & archaeology"):
-        old_years = [
-            int(year) for year in re.findall(r"\b(?:19|20)\d{2}\b", combined)
-            if int(year) < now_utc.year - 1
-        ]
-        current_news_verbs = (
-            "announces", "announced", "reveals", "revealed", "discovers", "discovered",
-            "finds", "found", "releases", "released", "publishes", "published",
-            "investigation", "hearing", "report", "deadline", "arrested", "rescued",
-            "erupts", "strikes", "collapses", "breaks out",
-        )
-        if old_years and not any(term in title.lower() for term in current_news_verbs):
-            return False, "historical_event_recycled"
-
-    # A page whose headline is a place/case name rather than a current development is not a daily news item.
+    # A page whose headline is a place/case name or archive index is not a daily news item.
     evergreen_phrases = (
         "most famous haunted house", "a case which centred", "the history of",
         "everything you need to know", "complete guide to", "database of sightings",
         "haunted locations", "famous cases",
     )
-    if any(phrase in combined for phrase in evergreen_phrases):
+    if any(phrase in combined for phrase in evergreen_phrases) or title_l.endswith(" archives"):
         return False, "evergreen_reference_content"
 
     # Feed update timestamps are weaker than original publication timestamps.
-    # They are retained only when the headline clearly describes a current development.
     if item.get("date_source") == "rss:updated_fallback":
-        current_signals = (
-            "announces", "announced", "reveals", "revealed", "discovers", "discovered",
-            "finds", "found", "new study", "new report", "hearing", "deadline",
-            "launches", "launched", "eruption", "earthquake", "crash", "attack",
-        )
-        if not any(term in title.lower() for term in current_signals):
+        if not has_current_signal and not any(
+            term in title_l for term in ("eruption", "earthquake", "crash", "ufo", "uap", "creature", "ghost")
+        ):
             return False, "updated_timestamp_without_news_signal"
 
     return True, "eligible"
@@ -576,8 +520,7 @@ def _daily_event_tokens(item):
         "this", "those", "through", "under", "were", "what", "when", "where",
         "which", "while", "with", "would", "report", "reports", "news", "latest",
         "update", "updates", "video", "photos", "watch", "today", "yesterday",
-        "archaeologists", "archaeology", "scientists", "researchers", "study",
-        "ancient", "years", "year", "discovery", "discovered",
+        "scientists", "researchers", "study", "years", "year", "discovery", "discovered",
     }
     return {word for word in text.split() if len(word) >= 4 and word not in ignored}
 
@@ -606,8 +549,6 @@ def _daily_is_duplicate(item, accepted):
         prev_summary = _daily_title_key(previous.get("summary"))
         summary_ratio = SequenceMatcher(None, summary, prev_summary).ratio() if summary and prev_summary else 0.0
 
-        # A strong title match is enough; otherwise require shared event-specific
-        # vocabulary plus meaningful overlap in the summaries.
         if title == prev_title or title_overlap >= 0.68:
             return True
         if len(title_words & prev_title_words) >= 2 and event_overlap >= 0.24:
@@ -618,10 +559,23 @@ def _daily_is_duplicate(item, accepted):
 
 
 def _daily_rank_key(item):
+    channel_priority = {
+        "thematic_section": 4,
+        "specialist_rss": 4,
+        "rss_feed": 3,
+        "google_news": 2,
+        "bing_news": 2,
+        "fallback_search": 1,
+    }.get(str(item.get("discovery_type") or ""), 1)
+    quality_tier = round(
+        float(item.get("authority") or 0.7) * 0.6 + float(item.get("relevance_score") or 0.5) * 0.4,
+        1,
+    )
     return (
         0 if item.get("date_source") == "rss:updated_fallback" else 1,
+        channel_priority,
+        quality_tier,
         item.get("published", ""),
-        float(item.get("relevance_score", 0.0) or 0.0),
     )
 
 
@@ -636,97 +590,160 @@ def _daily_is_explicit_ufo_story(item):
     return any(marker in text for marker in markers)
 
 
+def _daily_is_explicit_creature_story(item):
+    text = (str(item.get("title") or "") + " " + str(item.get("summary") or "")).lower()
+    markers = (
+        "bigfoot", "sasquatch", "yeti", "cryptid", "cryptids", "sea creature",
+        "deep-sea creature", "lake monster", "sea monster", "loch ness", "nessie",
+        "chupacabra", "mothman", "dogman", "washed ashore",
+    )
+    return any(marker in text for marker in markers)
+
+
+def _merge_topic_diag(base, extra_diag, extra_filtered):
+    if not extra_diag:
+        return base
+    out = dict(base)
+    for k in (
+        "catalog_sources_completed", "feeds_attempted", "feeds_succeeded", "feeds_failed",
+        "sections_attempted", "sections_succeeded", "sections_failed",
+        "raw_items_scanned", "rss_results_accepted", "section_results_accepted",
+        "google_queries_attempted", "google_queries_succeeded", "google_results_raw",
+        "google_results_accepted", "google_errors",
+        "bing_queries_attempted", "bing_queries_succeeded", "bing_results_raw",
+        "bing_results_accepted", "bing_errors",
+        "error_count", "timeout_count",
+    ):
+        out[k] = out.get(k, 0) + extra_diag.get(k, 0)
+    out["catalog_sources_queried"] = max(out.get("catalog_sources_queried", 0), extra_diag.get("catalog_sources_queried", 0))
+    out["rejected_total"] = out.get("rejected_total", 0) + extra_filtered
+    out["elapsed_seconds"] = round(out.get("elapsed_seconds", 0.0) + extra_diag.get("elapsed_seconds", 0.0), 2)
+    merged_drops = dict(out.get("drop_reasons") or {})
+    for dk, dv in (extra_diag.get("drop_reasons") or {}).items():
+        merged_drops[dk] = merged_drops.get(dk, 0) + dv
+    out["drop_reasons"] = merged_drops
+    return out
+
+
 def _run_daily_job():
     now_utc = datetime.now(timezone.utc)
     stories = []
     errors = []
-    filtered = {"weak_topic_match": 0, "historical_event_recycled": 0,
-                "evergreen_reference_page": 0, "evergreen_reference_content": 0,
-                "updated_timestamp_without_news_signal": 0, "duplicate": 0,
-                "category_limit": 0, "political_policy_misclassified_as_science": 0,
-                "legal_story_misclassified_as_war": 0, "speculative_hypothesis": 0,
-                "routed_to_ufo_category": 0, "supplemental_searches": 0}
+    filtered = {
+        "weak_topic_match": 0, "historical_event_recycled": 0,
+        "evergreen_reference_page": 0, "evergreen_reference_content": 0,
+        "updated_timestamp_without_news_signal": 0, "unrelated_war_or_politics": 0,
+        "duplicate": 0, "category_limit": 0, "routed_to_ufo_category": 0,
+        "supplemental_searches": 0,
+    }
+    topic_diagnostics = {}
     supplemental_terms = {
-        "UFOs & unexplained": '(UFO OR UAP OR alien OR extraterrestrial OR "alien encounter" OR "alien abduction" OR AARO OR "Pentagon UFO" OR "DIA UFO reports" OR "UFO disclosure" OR "UAP hearing" OR "non-human intelligence")',
-        "Paranormal": '(ghost OR ghosts OR haunting OR haunted OR poltergeist OR apparition OR "shadow figure" OR paranormal OR supernatural OR "ghost sighting" OR "paranormal investigation" OR "unexplained encounter" OR "haunted location" OR "near-death experience")',
-        "Strange events & creatures": '("mysterious creature" OR "strange animal" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR Chupacabra OR Dogman OR Yeti OR "unknown sea creature" OR "washed ashore" OR "unusual animal discovery" OR "mystery boom" OR humanoid)',
+        "UFOs & unexplained": '(UFO OR UAP OR alien OR extraterrestrial OR "alien encounter" OR "Pentagon UFO" OR "UFO disclosure" OR "UAP hearing" OR "mystery drones")',
+        "Paranormal": '(ghost OR ghosts OR haunting OR haunted OR poltergeist OR apparition OR paranormal OR supernatural OR "ghost sighting" OR "paranormal investigation")',
+        "Strange events & creatures": '("mysterious creature" OR "strange creature" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR Chupacabra OR Yeti OR "sea monster" OR "washed ashore")',
     }
     for category, terms in CATEGORIES.items():
         try:
-            candidates, _, _ = discover_and_rank_stories(
+            candidates, disc_filtered, disc_diag = discover_and_rank_stories(
                 category,
                 terms,
                 gl="US",
                 hl="EN",
                 period="Past 24 hours",
-                limit=12,
-                max_catalog_sources=120,
-                budget_seconds=20.0,
+                limit=20,
+                max_catalog_sources=55,
+                budget_seconds=18.0,
                 enable_fallback=True,
+                now=now_utc,
             )
+            daily_drops = 0
             accepted_for_category = 0
             for item in candidates:
                 target_category = category
-                item_text = (
-                    str(item.get("title") or "") + " " +
-                    str(item.get("summary") or "")
-                ).lower()
-                # UFO/UAP reporting belongs on the UFO desk even when a broad
-                # paranormal query happens to discover the same article.
+                # Route UFO/UAP and explicit Bigfoot/cryptid stories onto their dedicated desks.
                 if category == "Paranormal" and _daily_is_explicit_ufo_story(item):
                     target_category = "UFOs & unexplained"
                     filtered["routed_to_ufo_category"] += 1
-                # Airspace/leaflet incidents are global political news, not science.
-                elif category == "Science & discoveries" and (
-                    "leaflet" in item_text or "airspace violation" in item_text
-                    or "violated its airspace" in item_text
-                ):
-                    target_category = "Wars & global events"
-                    filtered["routed_to_global_events"] = filtered.get("routed_to_global_events", 0) + 1
-                # Archaeometric materials studies belong with science, not mysteries.
-                elif category == "Mysteries & archaeology" and (
-                    "iron ingot" in item_text or "archaeometry" in item_text
-                    or "metallurgical analysis" in item_text
-                ):
-                    target_category = "Science & discoveries"
-                    filtered["routed_to_science"] = filtered.get("routed_to_science", 0) + 1
+                elif category == "Paranormal" and _daily_is_explicit_creature_story(item):
+                    target_category = "Strange events & creatures"
                 eligible, reason = _daily_candidate_is_eligible(item, target_category, now_utc)
                 if not eligible:
                     filtered[reason] = filtered.get(reason, 0) + 1
+                    daily_drops += 1
                     continue
                 item = dict(item)
                 item["category"] = target_category
+                item["topic"] = target_category
                 stories.append(item)
                 accepted_for_category += 1
 
-            # Empty high-priority desks get one focused second pass with the
-            # fallback news aggregators enabled. This is discovery, not padding:
-            # candidates still pass the same date, noise and relevance filters.
             focused_terms = supplemental_terms.get(category)
             if accepted_for_category < 3 and focused_terms:
                 filtered["supplemental_searches"] += 1
-                extra, _, _ = discover_and_rank_stories(
+                extra, extra_filtered, extra_diag = discover_and_rank_stories(
                     category,
                     focused_terms,
                     gl="US",
                     hl="EN",
                     period="Past 24 hours",
-                    limit=12,
-                    max_catalog_sources=100,
-                    budget_seconds=12.0,
+                    limit=15,
+                    max_catalog_sources=60,
+                    budget_seconds=10.0,
                     enable_fallback=True,
+                    now=now_utc,
                 )
+                disc_diag = _merge_topic_diag(disc_diag, extra_diag, extra_filtered)
+                disc_filtered += extra_filtered
                 for item in extra:
                     eligible, reason = _daily_candidate_is_eligible(item, category, now_utc)
                     if not eligible:
                         filtered[reason] = filtered.get(reason, 0) + 1
+                        daily_drops += 1
                         continue
                     item = dict(item)
                     item["category"] = category
+                    item["topic"] = category
                     stories.append(item)
                     accepted_for_category += 1
+
+            topic_diagnostics[category] = {
+                "sources_queried": disc_diag.get("catalog_sources_queried", 0),
+                "sources_completed": disc_diag.get("catalog_sources_completed", 0),
+                "feeds_attempted": disc_diag.get("feeds_attempted", 0),
+                "feeds_succeeded": disc_diag.get("feeds_succeeded", 0),
+                "sections_attempted": disc_diag.get("sections_attempted", 0),
+                "sections_succeeded": disc_diag.get("sections_succeeded", 0),
+                "rss_results_accepted": disc_diag.get("rss_results_accepted", 0),
+                "section_results_accepted": disc_diag.get("section_results_accepted", 0),
+                "google_results_raw": disc_diag.get("google_results_raw", 0),
+                "google_results_accepted": disc_diag.get("google_results_accepted", 0),
+                "google_errors": disc_diag.get("google_errors", 0),
+                "bing_results_raw": disc_diag.get("bing_results_raw", 0),
+                "bing_results_accepted": disc_diag.get("bing_results_accepted", 0),
+                "bing_errors": disc_diag.get("bing_errors", 0),
+                "raw_items_scanned": disc_diag.get("raw_items_scanned", 0),
+                "rejected_total": disc_filtered + daily_drops,
+                "accepted_discovery": len(candidates),
+                "accepted_daily": accepted_for_category,
+                "error_count": disc_diag.get("error_count", 0),
+                "timeout_count": disc_diag.get("timeout_count", 0),
+                "elapsed_seconds": disc_diag.get("elapsed_seconds", 0.0),
+                "drop_reasons": disc_diag.get("drop_reasons", {}),
+            }
         except Exception as exc:
             errors.append(category + ": " + type(exc).__name__)
+            topic_diagnostics[category] = {
+                "sources_queried": 0, "sources_completed": 0,
+                "feeds_attempted": 0, "feeds_succeeded": 0,
+                "sections_attempted": 0, "sections_succeeded": 0,
+                "rss_results_accepted": 0, "section_results_accepted": 0,
+                "google_results_raw": 0, "google_results_accepted": 0, "google_errors": 1,
+                "bing_results_raw": 0, "bing_results_accepted": 0, "bing_errors": 0,
+                "raw_items_scanned": 0, "rejected_total": 0,
+                "accepted_discovery": 0, "accepted_daily": 0,
+                "error_count": 1, "timeout_count": 0, "elapsed_seconds": 0.0,
+                "drop_reasons": {},
+            }
 
     # First remove repeated coverage of the same event across publishers/categories.
     unique = []
@@ -736,32 +753,41 @@ def _run_daily_job():
             continue
         unique.append(item)
 
-    # Balance the digest: no category can occupy more than three of the 15 slots.
-    # Round-robin selection gives underrepresented topics a chance before a
-    # high-volume category receives its second or third slot.
+    # Balance across the 3 active topics (up to 5 per topic in initial round-robin for 15 slots,
+    # then allow up to 7 per topic only with genuine verified items if another topic was sparse).
     by_category = {}
     for item in unique:
-        by_category.setdefault(item.get("category", "Other"), []).append(item)
+        by_category.setdefault(item.get("category", "UFOs & unexplained"), []).append(item)
     for category_items in by_category.values():
         category_items.sort(key=_daily_rank_key, reverse=True)
 
     shortlist = []
-    max_per_category = 3
     max_results = 15
-    for slot in range(max_per_category):
+    for slot in range(5):
         for category in CATEGORIES:
             category_items = by_category.get(category, [])
             if slot < len(category_items) and len(shortlist) < max_results:
                 shortlist.append(category_items[slot])
         if len(shortlist) >= max_results:
             break
+    if len(shortlist) < max_results:
+        for slot in range(5, 7):
+            for category in CATEGORIES:
+                category_items = by_category.get(category, [])
+                if slot < len(category_items) and len(shortlist) < max_results:
+                    shortlist.append(category_items[slot])
+            if len(shortlist) >= max_results:
+                break
 
-    # Round-robin balancing chooses the category mix; final presentation is
-    # chronological so readers see the newest developments first.
     shortlist.sort(key=lambda item: str(item.get("published") or ""), reverse=True)
     filtered["category_limit"] = max(0, len(unique) - len(shortlist))
     message = "Some category searches failed: " + ", ".join(errors) if errors else None
-    return {"daily_stories": shortlist, "error": message, "quality_filters": filtered}
+    return {
+        "daily_stories": shortlist,
+        "daily_diagnostics": topic_diagnostics,
+        "error": message,
+        "quality_filters": filtered,
+    }
 
 
 def _render_job_state(job, limit=None):
@@ -793,6 +819,7 @@ def _render_job_state(job, limit=None):
     if job.get("kind") == "daily":
         return render_page(
             daily_stories=res.get("daily_stories", []),
+            daily_diagnostics=res.get("daily_diagnostics"),
             error=res.get("error"),
         )
     all_stories = res.get("stories") or []

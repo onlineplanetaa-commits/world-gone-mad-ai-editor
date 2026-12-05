@@ -39,6 +39,7 @@ except ImportError:  # pragma: no cover - stdlib HTMLParser fallback when bs4 is
 from content_filter import (
     TOPIC_KEYWORDS,
     evaluate_topic_relevance,
+    extract_embedded_target_url,
     has_commerce_or_noise_signals,
     is_non_article_url,
 )
@@ -94,6 +95,20 @@ class RunTelemetry:
         self.sections_failed = 0
         self.sitemaps_attempted = 0
         self.sitemaps_succeeded = 0
+        self.raw_items_scanned = 0
+        self.rss_results_accepted = 0
+        self.section_results_accepted = 0
+        self.sitemap_results_accepted = 0
+        self.google_queries_attempted = 0
+        self.google_queries_succeeded = 0
+        self.google_results_raw = 0
+        self.google_results_accepted = 0
+        self.google_errors = 0
+        self.bing_queries_attempted = 0
+        self.bing_queries_succeeded = 0
+        self.bing_results_raw = 0
+        self.bing_results_accepted = 0
+        self.bing_errors = 0
         self.timeout_count = 0
         self.error_count = 0
         self.unknown_date_count = 0
@@ -147,6 +162,20 @@ class RunTelemetry:
                 "sections_failed": self.sections_failed,
                 "sitemaps_attempted": self.sitemaps_attempted,
                 "sitemaps_succeeded": self.sitemaps_succeeded,
+                "raw_items_scanned": self.raw_items_scanned,
+                "rss_results_accepted": self.rss_results_accepted,
+                "section_results_accepted": self.section_results_accepted,
+                "sitemap_results_accepted": self.sitemap_results_accepted,
+                "google_queries_attempted": self.google_queries_attempted,
+                "google_queries_succeeded": self.google_queries_succeeded,
+                "google_results_raw": self.google_results_raw,
+                "google_results_accepted": self.google_results_accepted,
+                "google_errors": self.google_errors,
+                "bing_queries_attempted": self.bing_queries_attempted,
+                "bing_queries_succeeded": self.bing_queries_succeeded,
+                "bing_results_raw": self.bing_results_raw,
+                "bing_results_accepted": self.bing_results_accepted,
+                "bing_errors": self.bing_errors,
                 "timeout_count": self.timeout_count,
                 "error_count": self.error_count,
                 "unknown_date_count": self.unknown_date_count,
@@ -413,6 +442,18 @@ def _entry_get(entry: Any, key: str, default: Any = None) -> Any:
     return getattr(entry, key, default)
 
 
+def _unwrap_aggregator_link(link: str) -> str:
+    """Unwrap Bing News / aggregator redirect links into direct publisher article URLs."""
+    if not link:
+        return ""
+    low = link.lower()
+    if "bing.com/news/apiclick" in low or "bing.com/ck/" in low:
+        embedded = extract_embedded_target_url(link)
+        if embedded:
+            return embedded
+    return link
+
+
 def parse_feed_entries(raw_bytes: bytes, feed_url: str = "") -> list[dict[str, Any]]:
     """Parse RSS 2.0 / Atom / RDF bytes into normalized entry dicts."""
     if not raw_bytes:
@@ -426,15 +467,22 @@ def parse_feed_entries(raw_bytes: bytes, feed_url: str = "") -> list[dict[str, A
             for e in raw_entries:
                 try:
                     src_obj = _entry_get(e, "source", {}) or {}
-                    src_title = _entry_get(src_obj, "title", "") or ""
-                    src_href = _entry_get(src_obj, "href", "") or _entry_get(src_obj, "url", "") or ""
+                    if isinstance(src_obj, str):
+                        src_title = src_obj
+                        src_href = ""
+                    else:
+                        src_title = _entry_get(src_obj, "title", "") or _entry_get(e, "news_source", "") or ""
+                        src_href = _entry_get(src_obj, "href", "") or _entry_get(src_obj, "url", "") or ""
                     thumb = ""
                     media_thumb = _entry_get(e, "media_thumbnail", None)
                     if isinstance(media_thumb, list) and media_thumb:
                         thumb = _entry_get(media_thumb[0], "url", "") or ""
+                    if not thumb:
+                        thumb = str(_entry_get(e, "news_image", "") or "")
                     link = str(_entry_get(e, "link", "") or "").strip()
                     if link and feed_url and not link.startswith(("http://", "https://")):
                         link = urljoin(feed_url, link)
+                    link = _unwrap_aggregator_link(link)
                     entries.append({
                         "title": _clean_text(str(_entry_get(e, "title", "") or "")),
                         "link": link,
@@ -488,18 +536,28 @@ def _stdlib_parse_feed(raw_bytes: bytes, feed_url: str = "") -> list[dict[str, A
         src_el = item.find("source")
         src_title = (src_el.text or "").strip() if src_el is not None else ""
         src_href = (src_el.attrib.get("url") or src_el.attrib.get("href") or "") if src_el is not None else ""
+        thumb = ""
+        if not src_title:
+            for child in item:
+                lname = child.tag.split("}")[-1].lower()
+                if lname == "source" and child.text and not src_title:
+                    src_title = child.text.strip()
+                    src_href = child.attrib.get("url") or child.attrib.get("href") or src_href
+                elif lname == "image" and child.text and not thumb:
+                    thumb = child.text.strip()
         if link and feed_url and not link.startswith(("http://", "https://")):
             link = urljoin(feed_url, link)
+        link = _unwrap_aggregator_link(link.strip())
         entries.append({
             "title": _clean_text(title),
-            "link": link.strip(),
+            "link": link,
             "summary": _clean_text(summary),
             "published": pub,
             "published_parsed": None,
             "updated": upd,
             "updated_parsed": None,
             "source": {"title": _clean_text(src_title), "href": src_href},
-            "thumbnail": "",
+            "thumbnail": thumb,
         })
 
     if entries:
@@ -520,12 +578,13 @@ def _stdlib_parse_feed(raw_bytes: bytes, feed_url: str = "") -> list[dict[str, A
                 link = href
         if link and feed_url and not link.startswith(("http://", "https://")):
             link = urljoin(feed_url, link)
+        link = _unwrap_aggregator_link(link.strip())
         summary = _xml_text(item, (f"{atom_ns}summary", f"{atom_ns}content", "summary", "content"))
         pub = _xml_text(item, (f"{atom_ns}published", "published", f"{atom_ns}created"))
         upd = _xml_text(item, (f"{atom_ns}updated", "updated"))
         entries.append({
             "title": _clean_text(title),
-            "link": link.strip(),
+            "link": link,
             "summary": _clean_text(summary),
             "published": pub,
             "published_parsed": None,
@@ -561,21 +620,23 @@ def _regex_recover_feed_entries(raw_bytes: bytes, feed_url: str = "") -> list[di
         summary = _tag_val(blk, "description", "content:encoded")
         pub = _tag_val(blk, "pubDate", "dc:date", "published")
         upd = _tag_val(blk, "updated")
+        src_title = _tag_val(blk, "News:Source", "source")
         if link and feed_url and not link.startswith(("http://", "https://")):
             link = urljoin(feed_url, link)
+        link = _unwrap_aggregator_link(_clean_text(link).strip())
         if title and link:
             entries.append({
                 "title": _clean_text(title),
-                "link": _clean_text(link).strip(),
+                "link": link,
                 "summary": _clean_text(summary),
                 "published": _clean_text(pub),
                 "published_parsed": None,
                 "updated": _clean_text(upd),
                 "updated_parsed": None,
-                "source": {"title": "", "href": ""},
+                "source": {"title": _clean_text(src_title), "href": ""},
                 "thumbnail": "",
             })
-        if len(entries) >= 80:
+        if len(entries) >= 150:
             break
 
     if entries:
@@ -588,6 +649,7 @@ def _regex_recover_feed_entries(raw_bytes: bytes, feed_url: str = "") -> list[di
         link = m_link.group(1).strip() if m_link else _tag_val(blk, "link", "id")
         if link and feed_url and not link.startswith(("http://", "https://")):
             link = urljoin(feed_url, link)
+        link = _unwrap_aggregator_link(link)
         summary = _tag_val(blk, "summary", "content")
         pub = _tag_val(blk, "published", "created")
         upd = _tag_val(blk, "updated")
@@ -603,7 +665,7 @@ def _regex_recover_feed_entries(raw_bytes: bytes, feed_url: str = "") -> list[di
                 "source": {"title": "", "href": ""},
                 "thumbnail": "",
             })
-        if len(entries) >= 80:
+        if len(entries) >= 150:
             break
 
     return entries
@@ -1026,7 +1088,9 @@ def _score_story(
         "specialist_rss": 0.28,
         "sitemap": 0.22,
         "rss_feed": 0.16,
-        "fallback_search": 0.0,
+        "google_news": 0.14,
+        "bing_news": 0.13,
+        "fallback_search": 0.12,
     }
     score = channel_weights.get(discovery_type, 0.10)
     score += 0.35 * relevance_score
@@ -1123,7 +1187,9 @@ def _process_source(
         dtype = "specialist_rss" if is_specialist_feed else "rss_feed"
         added = 0
         nonlocal filtered_count
-        for entry in entries[:80]:
+        for entry in entries[:150]:
+            if telemetry:
+                telemetry.inc("raw_items_scanned")
             link = _entry_get(entry, "link", "") or ""
             title = _entry_get(entry, "title", "") or ""
             summary = _entry_get(entry, "summary", "") or ""
@@ -1165,6 +1231,8 @@ def _process_source(
                 continue
 
             added += 1
+            if telemetry:
+                telemetry.inc("rss_results_accepted")
             discovered.append({
                 "title": title,
                 "link": link,
@@ -1187,10 +1255,6 @@ def _process_source(
         "UFOs & unexplained": ("ufo", "uap", "alien", "space"),
         "Paranormal": ("paranormal", "ghost", "haunt", "supernatural", "cryptid"),
         "Strange events & creatures": ("cryptid", "bigfoot", "creature", "animal", "weird", "unexplained", "strange"),
-        "Disasters & extreme events": ("disaster", "hazard", "earthquake", "volcan", "weather", "tsunami", "storm"),
-        "Wars & global events": ("war", "defense", "military", "conflict", "world"),
-        "Science & discoveries": ("science", "space", "astronomy", "discover"),
-        "Mysteries & archaeology": ("archaeolog", "history", "ancient", "myster"),
     }
 
     def _prioritize_urls_for_topic(urls: list[str]) -> list[str]:
@@ -1255,6 +1319,8 @@ def _process_source(
         for card in cards[:25]:
             if not _time_left():
                 break
+            if telemetry:
+                telemetry.inc("raw_items_scanned")
             art_url = card["url"]
             art_title = card["title"]
             card_text = card["card_text"]
@@ -1329,6 +1395,8 @@ def _process_source(
                     telemetry.inc_drop("unknown_date" if pub_dt is None else "out_of_date_range")
                 continue
 
+            if telemetry:
+                telemetry.inc("section_results_accepted")
             discovered.append({
                 "title": art_title,
                 "link": art_url,
@@ -1391,6 +1459,8 @@ def _process_source(
                     sm_articles.extend(sub_arts)
 
             for item in sm_articles[:20]:
+                if telemetry:
+                    telemetry.inc("raw_items_scanned")
                 art_url = item["url"]
                 art_title = item["title"]
                 is_noise, n_reason = has_commerce_or_noise_signals(
@@ -1424,6 +1494,8 @@ def _process_source(
                     if telemetry:
                         telemetry.inc_drop("unknown_date" if pub_dt is None else "out_of_date_range")
                     continue
+                if telemetry:
+                    telemetry.inc("sitemap_results_accepted")
                 discovered.append({
                     "title": art_title,
                     "link": art_url,
@@ -1443,6 +1515,42 @@ def _process_source(
     return discovered, filtered_count
 
 
+_TOPIC_GOOGLE_QUERIES = {
+    "UFOs & unexplained": (
+        '(UFO OR UAP OR "unidentified flying object" OR "unidentified aerial")',
+        '("Pentagon UFO" OR "UFO report" OR "UAP hearing" OR "UFO sighting" OR "alien encounter")',
+        '("mystery drones" OR "drone swarm" OR "glowing orb" OR "non-human intelligence" OR AARO) (UFO OR UAP OR alien OR Pentagon OR military)',
+        '(UFO OR UAP OR "unidentified flying" OR "mystery drone" OR "alien") (site:dailymail.co.uk OR site:dailymail.com OR site:theguardian.com OR site:bbc.com OR site:nypost.com OR site:newsnationnow.com OR site:independent.co.uk OR site:mirror.co.uk OR site:foxnews.com OR site:nbcnews.com OR site:scmp.com)',
+    ),
+    "Paranormal": (
+        '(paranormal OR "ghost sighting" OR poltergeist OR "haunted house")',
+        '("paranormal investigation" OR "supernatural encounter" OR haunting OR apparition OR "shadow figure")',
+        '(ghost OR haunted OR paranormal OR supernatural) (site:dailymail.co.uk OR site:dailymail.com OR site:nypost.com OR site:mirror.co.uk OR site:thesun.co.uk OR site:independent.co.uk OR site:express.co.uk OR site:coasttocoastam.com)',
+    ),
+    "Strange events & creatures": (
+        '(Bigfoot OR Sasquatch OR cryptid OR Yeti OR "Loch Ness" OR Mothman OR Chupacabra)',
+        '("strange creature" OR "mysterious creature" OR "unknown sea creature" OR "washed ashore" OR "mystery boom")',
+        '("strange creature" OR "mysterious creature" OR "deep-sea creature" OR Bigfoot OR cryptid OR "washed ashore") (site:dailymail.co.uk OR site:dailymail.com OR site:bbc.com OR site:theguardian.com OR site:livescience.com OR site:nypost.com OR site:nbcnews.com OR site:mirror.co.uk)',
+    ),
+}
+
+_TOPIC_BING_QUERIES = {
+    "UFOs & unexplained": (
+        "UFO UAP sighting",
+        "Pentagon UFO report",
+        "alien encounter UAP",
+    ),
+    "Paranormal": (
+        "paranormal haunting ghost",
+        "ghost sighting unexplained",
+    ),
+    "Strange events & creatures": (
+        "Bigfoot Sasquatch cryptid",
+        "mysterious creature washed ashore",
+    ),
+}
+
+
 def _build_fallback_feeds(
     ui_topic: str,
     terms: str,
@@ -1450,44 +1558,45 @@ def _build_fallback_feeds(
     hl: str,
     period: str,
     sources: list[dict],
-) -> list[tuple[str, str]]:
-    """Construct fallback Google News & Bing News RSS queries targeting catalog domains."""
+) -> list[tuple[str, str, str]]:
+    """Construct compact, high-recall Google News & Bing News RSS queries for each topic."""
     when_hint = RANGE_QUERY_HINTS.get(period, "")
-    exclude_sites = " ".join(
-        "-site:" + dom
-        for dom in ("ua-stena.info", "www.ua-stena.info") + EXCLUDED_ROOT_DOMAINS[:22]
-    )
-    exclude_terms = '-"GTA 6" -"GTA VI" -gaming -gameplay -"video game" -"for sale" -"buy now" -"add to cart" -sweatshirt -hoodie -shoes -sneakers -"stock price" -album -spotify'
-    base_q = " ".join(x for x in (terms, when_hint, exclude_sites, exclude_terms) if x)
+    base_exclude = "-site:ua-stena.info -site:www.ua-stena.info"
+    hl_l = (hl or "en").lower()
+    gl_u = (gl or "US").upper()
 
-    feeds = [
-        (
-            "https://news.google.com/rss/search?q="
-            + quote_plus(base_q)
-            + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}",
-            "Fallback: Google News",
-        ),
-        (
-            "https://www.bing.com/news/search?q="
-            + quote_plus(" ".join(x for x in (terms, when_hint, exclude_sites, exclude_terms) if x))
-            + "&format=rss&setlang=en-us",
-            "Fallback: Bing News",
-        ),
-    ]
-
-    # Targeted site-grouped queries against high-authority catalog publishers
-    top_domains = list(dict.fromkeys(s["domain"] for s in sources[:30]))
-    for idx in range(0, len(top_domains), 6):
-        grp = top_domains[idx : idx + 6]
-        site_clause = "(" + " OR ".join("site:" + d for d in grp) + ")"
-        q = " ".join(x for x in (terms, when_hint, site_clause, exclude_terms) if x)
+    feeds: list[tuple[str, str, str]] = []
+    google_queries = _TOPIC_GOOGLE_QUERIES.get(ui_topic) or (terms,)
+    for idx, gq in enumerate(google_queries):
+        full_q = " ".join(part for part in (gq, when_hint, base_exclude) if part)
+        lbl = "Google News" if idx < len(google_queries) - 1 else "Google News (Major Media)"
         feeds.append((
             "https://news.google.com/rss/search?q="
-            + quote_plus(q)
-            + f"&hl={hl.lower()}&gl={gl}&ceid={gl}:{hl.lower()}",
-            f"Fallback: Catalog publishers {idx // 6 + 1}",
+            + quote_plus(full_q)
+            + f"&hl={hl_l}&gl={gl_u}&ceid={gl_u}:{hl_l}",
+            lbl,
+            "google",
+        ))
+
+    # Bing News RSS does not support `when:` or long -site chains; keep queries crisp and short.
+    bing_queries = _TOPIC_BING_QUERIES.get(ui_topic) or (terms[:120],)
+    for bq in bing_queries:
+        feeds.append((
+            "https://www.bing.com/news/search?q="
+            + quote_plus(f"{bq} -site:ua-stena.info")
+            + "&format=rss&setlang=en-us",
+            "Bing News",
+            "bing",
         ))
     return feeds
+
+
+def _strip_google_title_publisher(title: str, source_name: str) -> str:
+    cleaned = (title or "").strip()
+    pub = (source_name or "").strip()
+    if pub and cleaned.lower().endswith(" - " + pub.lower()):
+        return cleaned[: -(len(pub) + 3)].strip()
+    return cleaned
 
 
 def _fetch_fallback_results(
@@ -1505,48 +1614,82 @@ def _fetch_fallback_results(
     deadline: float,
     telemetry: Optional[RunTelemetry] = None,
 ) -> tuple[list[dict], int]:
-    """Run fallback search aggregators with identical strict filtering & date validation."""
+    """Run Google News & Bing News RSS discovery with strict noise/topic/date filtering."""
     feeds = _build_fallback_feeds(ui_topic, terms, gl, hl, period, sources)
-    raw_items: list[tuple[dict, str]] = []
+    raw_items: list[tuple[dict, str, str]] = []
     filtered = 0
 
-    def _one(feed_url: str, label: str) -> tuple[str, list[dict]]:
+    def _one(feed_url: str, label: str, engine: str) -> tuple[str, str, int, list[dict]]:
         if time.monotonic() >= deadline:
-            return label, []
+            return label, engine, 0, []
+        if telemetry:
+            telemetry.inc("google_queries_attempted" if engine == "google" else "bing_queries_attempted")
         status, final_url, _, body = safe_http_get(
             feed_url,
-            timeout=(3.0, 5.0),
-            max_bytes=1_000_000,
+            timeout=(4.0, 10.0),
+            max_bytes=1_500_000,
             rate_limiter=rate_limiter,
             visited=visited_urls,
         )
+        if status in (0, 429, 503) and (time.monotonic() + 1.5) < deadline:
+            time.sleep(0.45)
+            status, final_url, _, body = safe_http_get(
+                feed_url,
+                timeout=(4.0, 10.0),
+                max_bytes=1_500_000,
+                rate_limiter=rate_limiter,
+                cache=None,
+                visited=None,
+            )
         if 200 <= status < 400 and body:
-            return label, parse_feed_entries(body, feed_url=final_url)
-        return label, []
+            entries = parse_feed_entries(body, feed_url=final_url)
+            if telemetry:
+                if entries:
+                    telemetry.inc("google_queries_succeeded" if engine == "google" else "bing_queries_succeeded")
+                telemetry.inc("google_results_raw" if engine == "google" else "bing_results_raw", len(entries))
+            return label, engine, status, entries
+        if telemetry:
+            telemetry.inc("google_errors" if engine == "google" else "bing_errors")
+            telemetry.inc("timeout_count" if status == 0 else "error_count")
+        return label, engine, status, []
 
-    pool = ThreadPoolExecutor(max_workers=min(6, len(feeds)))
+    pool = ThreadPoolExecutor(max_workers=min(2, max(1, len(feeds))))
     try:
-        futs = [pool.submit(_one, u, lbl) for u, lbl in feeds]
-        remaining = max(0.5, deadline - time.monotonic())
-        done, _ = wait(futs, timeout=remaining)
-        for f in done:
-            try:
-                lbl, entries = f.result()
-                raw_items.extend((e, lbl) for e in entries)
-            except Exception:
-                pass
+        futs = [pool.submit(_one, u, lbl, eng_name) for u, lbl, eng_name in feeds]
+        pending = set(futs)
+        while pending and time.monotonic() < deadline:
+            rem = max(0.1, deadline - time.monotonic())
+            done, pending = wait(pending, timeout=rem, return_when=FIRST_COMPLETED)
+            for f in done:
+                try:
+                    lbl, eng_name, _, entries = f.result()
+                    raw_items.extend((e, lbl, eng_name) for e in entries)
+                except Exception:
+                    if telemetry:
+                        telemetry.inc("error_count")
+        if pending and telemetry:
+            telemetry.inc("timeout_count", len(pending))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
     valid: list[dict] = []
-    for entry, provider in raw_items:
-        title = _entry_get(entry, "title", "") or ""
-        summary = _entry_get(entry, "summary", "") or ""
-        link = _entry_get(entry, "link", "") or ""
+    for entry, provider, engine in raw_items:
+        if telemetry:
+            telemetry.inc("raw_items_scanned")
         src_info = _entry_get(entry, "source", {}) or {}
-        src_name = _entry_get(src_info, "title", "") or "Unknown source"
-        src_href = _entry_get(src_info, "href", "") or ""
+        if isinstance(src_info, str):
+            src_name = src_info.strip()
+            src_href = ""
+        else:
+            src_name = str(_entry_get(src_info, "title", "") or "").strip()
+            src_href = str(_entry_get(src_info, "href", "") or "").strip()
+        link = _entry_get(entry, "link", "") or ""
         pub_domain = normalize_domain(src_href or link)
+        if not src_name:
+            src_name = pub_domain or "News source"
+        raw_title = _entry_get(entry, "title", "") or ""
+        title = _strip_google_title_publisher(raw_title, src_name) if engine == "google" else raw_title
+        summary = _entry_get(entry, "summary", "") or ""
 
         is_noise, n_reason = has_commerce_or_noise_signals(
             title=title,
@@ -1581,6 +1724,8 @@ def _fetch_fallback_results(
                 telemetry.inc_drop("unknown_date" if pub_dt is None else "out_of_date_range")
             continue
 
+        if telemetry:
+            telemetry.inc("google_results_accepted" if engine == "google" else "bing_results_accepted")
         valid.append({
             "title": title,
             "link": link,
@@ -1591,9 +1736,9 @@ def _fetch_fallback_results(
             "date_source": date_src,
             "source": src_name,
             "publisher_domain": pub_domain,
-            "discovery_type": "fallback_search",
+            "discovery_type": "google_news" if engine == "google" else "bing_news",
             "feed_provider": provider,
-            "authority": 0.72,
+            "authority": 0.78 if engine == "google" else 0.76,
             "relevance_score": rel_score,
             "thumbnail": _entry_get(entry, "thumbnail", "") or "",
         })
@@ -1616,26 +1761,50 @@ def discover_and_rank_stories(
     enable_fallback: bool = True,
     now: Optional[datetime] = None,
 ) -> tuple[list[dict], int, dict]:
-    """Run full thematic catalog discovery + fallback search + filtering + ranking.
+    """Run full thematic catalog discovery + parallel Google/Bing news search + filtering + ranking.
 
     User's `limit` ONLY slices the final display output; all matching sources up to
-    `max_catalog_sources` are scanned for full topic coverage.
+    `max_catalog_sources` plus Google News & Bing News run concurrently inside `budget_seconds`.
     Returns (ranked_stories[:limit], filtered_count, diagnostics).
     """
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start_ts = time.monotonic()
-    direct_deadline = start_ts + (budget_seconds * 0.85 if enable_fallback else budget_seconds)
     total_deadline = start_ts + budget_seconds
+    direct_deadline = start_ts + (budget_seconds * 0.90 if enable_fallback else budget_seconds)
+    fallback_deadline = start_ts + max(8.0, budget_seconds - 1.0)
 
     sources = get_sources_for_ui_topic(ui_topic)
     selected_sources = sources[:max_catalog_sources]
     rate_limiter = DomainRateLimiter(min_interval=0.15, max_per_domain=10)
+    agg_rate_limiter = DomainRateLimiter(min_interval=0.25, max_per_domain=12)
     visited_urls: set[str] = set()
     telemetry = RunTelemetry()
 
     raw_candidates: list[dict] = []
     filtered_count = 0
     checked_sources = 0
+
+    used_fallback = bool(enable_fallback)
+    fb_pool: Optional[ThreadPoolExecutor] = None
+    fb_future = None
+    if used_fallback:
+        fb_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wgm-agg")
+        fb_future = fb_pool.submit(
+            _fetch_fallback_results,
+            ui_topic,
+            terms,
+            gl,
+            hl,
+            period,
+            date_from,
+            date_to,
+            sources,
+            now_utc,
+            agg_rate_limiter,
+            visited_urls,
+            fallback_deadline,
+            telemetry,
+        )
 
     pool = ThreadPoolExecutor(max_workers=min(8, max(1, len(selected_sources))))
     try:
@@ -1672,27 +1841,17 @@ def discover_and_rank_stories(
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
-    used_fallback = False
-    # Trigger fallback aggregators only if direct catalog returned fewer than max(limit, 25)
-    if enable_fallback and len(raw_candidates) < max(limit, 25) and time.monotonic() < total_deadline - 1.5:
-        used_fallback = True
-        fb_items, fb_filtered = _fetch_fallback_results(
-            ui_topic,
-            terms,
-            gl,
-            hl,
-            period,
-            date_from,
-            date_to,
-            sources,
-            now_utc,
-            rate_limiter,
-            visited_urls,
-            total_deadline,
-            telemetry=telemetry,
-        )
-        raw_candidates.extend(fb_items)
-        filtered_count += fb_filtered
+    if fb_future is not None:
+        try:
+            rem_fb = max(0.2, total_deadline - time.monotonic())
+            fb_items, fb_filtered = fb_future.result(timeout=rem_fb)
+            raw_candidates.extend(fb_items)
+            filtered_count += fb_filtered
+        except Exception:
+            telemetry.inc("timeout_count")
+        finally:
+            if fb_pool is not None:
+                fb_pool.shutdown(wait=False, cancel_futures=True)
 
     ranked, dedup_filtered = deduplicate_and_rank(
         raw_candidates,
@@ -1710,6 +1869,7 @@ def discover_and_rank_stories(
         "used_fallback": used_fallback,
         "elapsed_seconds": round(time.monotonic() - start_ts, 2),
         "raw_candidates": len(raw_candidates),
+        "rejected_total": filtered_count,
         "passed_filter_count": len(raw_candidates),
         "total_qualified_found": len(ranked),
         "displayed_count": len(ranked[:limit]),

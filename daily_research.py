@@ -37,17 +37,13 @@ OUTPUT_DIR = Path("daily-shortlist")
 MAX_STORIES = 15
 MAX_FULL_RESEARCH = 10
 MAX_CROSS_CHECKS = 8
-MAX_PER_TOPIC = 4
+MAX_PER_TOPIC = 5
 WINDOW = timedelta(hours=24)
 
 TOPICS = {
-    "UFOs & unexplained": '("UFO" OR "UAP" OR "unidentified aerial phenomenon" OR "strange lights" OR "mysterious flying object" OR "unexplained aerial sighting")',
-    "Strange events & creatures": '("strange creature" OR cryptid OR "mysterious animal" OR "unusual creature sighting" OR "bizarre real-life event")',
-    "Disasters & extreme events": '(earthquake OR volcano OR eruption OR flood OR wildfire OR hurricane OR tornado OR tsunami OR landslide OR "extreme weather" OR "major accident")',
-    "Wars & global events": '(war OR conflict OR missile OR military OR geopolitical OR airstrike OR invasion OR ceasefire)',
-    "Science & discoveries": '("scientific discovery" OR breakthrough OR astronomy OR "new species" OR fossil OR "space discovery" OR researchers OR scientists)',
-    "Mysteries & archaeology": '("archaeological discovery" OR "ancient tomb" OR "lost city" OR "mysterious artifact" OR "historical mystery" OR "ancient ruins")',
+    "UFOs & unexplained": '("UFO" OR "UAP" OR "unidentified aerial phenomenon" OR "strange lights" OR "mysterious flying object" OR "unexplained aerial sighting" OR "mystery drones")',
     "Paranormal": '("paranormal encounter" OR "ghost sighting" OR haunted OR poltergeist OR "unexplained paranormal" OR "paranormal investigation")',
+    "Strange events & creatures": '("strange creature" OR cryptid OR Bigfoot OR Sasquatch OR "mysterious creature" OR "unusual creature sighting" OR "washed ashore")',
 }
 
 BLOCKED_TERMS = (
@@ -96,20 +92,16 @@ def _download_research_feed(provider, rss_url, headers):
 def fetch_topic(topic: str, query: str, cutoff: datetime):
     search_query = query + " when:1d"
     specialist_domains = {
-        "UFOs & unexplained": ("thedebrief.org", "space.com", "earthsky.org", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com"),
-        "Strange events & creatures": ("livescience.com", "iflscience.com", "phys.org", "nationalgeographic.com", "unexplained-mysteries.com"),
-        "Disasters & extreme events": ("reuters.com", "apnews.com", "bbc.com", "euronews.com", "usgs.gov", "noaa.gov", "emsc-csem.org", "gdacs.org"),
-        "Wars & global events": ("reuters.com", "apnews.com", "bbc.com", "theguardian.com", "euronews.com"),
-        "Science & discoveries": ("nasa.gov", "esa.int", "livescience.com", "sciencedaily.com", "phys.org", "nature.com", "science.org"),
-        "Mysteries & archaeology": ("smithsonianmag.com", "archaeology.org", "livescience.com", "nationalgeographic.com", "heritagedaily.com"),
-        "Paranormal": ("coasttocoastam.com", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com"),
+        "UFOs & unexplained": ("thedebrief.org", "dailymail.co.uk", "newsnationnow.com", "theguardian.com", "mysteriousuniverse.org", "singularfortean.com", "coasttocoastam.com"),
+        "Paranormal": ("coasttocoastam.com", "dailymail.co.uk", "mysteriousuniverse.org", "anomalist.com", "singularfortean.com", "unexplained-mysteries.com"),
+        "Strange events & creatures": ("livescience.com", "dailymail.co.uk", "bbc.com", "phantomsandmonsters.com", "unexplained-mysteries.com"),
     }
     domains = specialist_domains.get(topic, ())
     site_query = query + " when:1d (" + " OR ".join("site:" + domain for domain in domains) + ")"
     rambler_query = query + " when:1d (site:rambler.ru OR site:news.rambler.ru)"
     rss_urls = [
         ("Google News", "https://news.google.com/rss/search?q=" + quote_plus(search_query) + "&hl=en&gl=US&ceid=US:en"),
-        ("Bing News", "https://www.bing.com/news/search?q=" + quote_plus(search_query + " -site:ua-stena.info -gaming") + "&format=rss&setlang=en-us"),
+        ("Bing News", "https://www.bing.com/news/search?q=" + quote_plus(topic + " -site:ua-stena.info") + "&format=rss&setlang=en-us"),
         ("Specialist publishers", "https://news.google.com/rss/search?q=" + quote_plus(site_query) + "&hl=en&gl=US&ceid=US:en"),
         ("Rambler-indexed results", "https://news.google.com/rss/search?q=" + quote_plus(rambler_query) + "&hl=en&gl=US&ceid=US:en"),
         ("Rambler RSS", "https://news.rambler.ru/rss/head/?limit=100"),
@@ -183,17 +175,24 @@ def fetch_topic(topic: str, query: str, cutoff: datetime):
         if "tbc_blox_images" in link.lower():
             continue
         topic_signals = {
-            "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "паранорм", "призрак", "привидение", "полтергейст"),
-            "UFOs & unexplained": ("uap", "alien", "extraterrestrial", "unexplained aerial", "ufo sighting", "ufo encounter", "ufo over", "ufo footage", "ufo report", "ufo mystery", "mistaken for ufo", "нло", "неопознанный объект", "странные огни"),
-            "Strange events & creatures": ("creature", "monster", "beast", "cryptid", "mysterious", "strange", "unusual", "sighting", "существо", "чудовище", "монстр", "странное происшествие"),
-            "Disasters & extreme events": ("earthquake", "volcano", "eruption", "flood", "hurricane", "tornado", "wildfire", "tsunami", "landslide", "disaster", "extreme weather", "землетрясение", "извержение", "наводнение", "ураган", "катастрофа"),
-            "Wars & global events": ("war", "missile", "drone", "airstrike", "airspace", "attack", "invasion", "ceasefire", "troops", "army", "navy", "bombing", "military", "defense", "weapons", "frontline", "casualties", "soldiers", "air defense", "shelling", "occupation", "hostilities"),
-            "Science & discoveries": ("discovery", "breakthrough", "researchers", "scientists", "study finds", "new study", "nasa", "space mission", "astronomers", "telescope", "scientific discovery", "experiment", "new species", "fossil", "открытие", "учёные", "ученые", "исследование", "космос"),
-            "Mysteries & archaeology": ("archaeology", "archaeological", "ancient discovery", "ancient artifact", "mystery", "mysterious discovery", "lost civilization", "shipwreck", "ruins", "excavation", "hidden chamber", "buried city", "археология", "древний", "гробница", "артефакт", "загадка", "раскопки"),
+            "Paranormal": ("paranormal", "ghost", "haunted", "poltergeist", "apparition", "spirit", "supernatural", "haunting", "exorcism", "паранорм", "призрак", "привидение", "полтергейст"),
+            "UFOs & unexplained": ("uap", "ufo", "alien", "extraterrestrial", "unexplained aerial", "mystery drone", "ufo sighting", "ufo encounter", "ufo over", "ufo footage", "ufo report", "ufo mystery", "mistaken for ufo", "нло", "неопознанный объект", "странные огни"),
+            "Strange events & creatures": ("creature", "monster", "beast", "cryptid", "bigfoot", "sasquatch", "yeti", "mothman", "chupacabra", "washed ashore", "unusual sighting", "существо", "чудовище", "монстр", "криптид"),
         }
         topic_text = (title_lower + " " + haystack)
         if not any(signal in topic_text for signal in topic_signals.get(topic, ())):
             continue
+        if evaluate_topic_relevance is not None:
+            is_rel, _, _ = evaluate_topic_relevance(
+                topic,
+                title=title,
+                summary=summary,
+                url=link,
+                from_thematic_section=False,
+                strict_source=True,
+            )
+            if not is_rel:
+                continue
         if any(term in title_lower for term in (
             "calendar", "horoscope", "weekly forecast", "daily forecast",
             "forum to focus", "panel discussion", "supports military families",

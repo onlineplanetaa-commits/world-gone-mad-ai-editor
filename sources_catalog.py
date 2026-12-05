@@ -22,15 +22,11 @@ CATALOG_CATEGORIES = {
     "wars_global": "Wars & global events",
 }
 
-# Map UI Topic dropdown values -> ordered list of catalog categories
+# Map UI Topic dropdown values -> ordered list of catalog categories (strictly 3 active topics)
 UI_TOPIC_TO_CATALOG_CATEGORIES = {
-    "UFOs & unexplained": ["ufo_uap", "strange_unexplained", "science_space"],
+    "UFOs & unexplained": ["ufo_uap", "strange_unexplained"],
     "Paranormal": ["paranormal_supernatural", "ghosts_hauntings", "cryptids_creatures", "strange_unexplained"],
-    "Strange events & creatures": ["cryptids_creatures", "strange_unexplained", "science_space"],
-    "Disasters & extreme events": ["disasters_unusual", "science_space"],
-    "Wars & global events": ["wars_global", "disasters_unusual"],
-    "Science & discoveries": ["science_space"],
-    "Mysteries & archaeology": ["archaeology", "historical_mysteries"],
+    "Strange events & creatures": ["cryptids_creatures", "strange_unexplained"],
 }
 
 # Hard-excluded domains (user's own site + social, video, retail, gaming, music, stock/job non-news)
@@ -113,6 +109,13 @@ def normalize_domain(value: str) -> str:
     return host.rstrip(".")
 
 
+ALLOWED_AGGREGATOR_HOSTS = (
+    "news.google.com",
+    "news.bing.com",
+    "bing.com",
+)
+
+
 def is_user_excluded_site(value: str) -> bool:
     """Strictly exclude ua-stena.info (root, www, subdomains, wrapped URLs)."""
     if not value:
@@ -124,6 +127,9 @@ def is_user_excluded_site(value: str) -> bool:
                 return True
     # Also check embedded URLs inside aggregator query strings (e.g. ?url=https%3A%2F%2Fua-stena.info%2F...)
     lowered = unquote(str(value)).lower()
+    if host in ALLOWED_AGGREGATOR_HOSTS:
+        for blocked in USER_EXCLUDED_DOMAINS:
+            lowered = lowered.replace(f"-site:www.{blocked}", "").replace(f"-site:{blocked}", "")
     for blocked in USER_EXCLUDED_DOMAINS:
         if f"://{blocked}" in lowered or f".{blocked}" in lowered or f"site:{blocked}" in lowered:
             return True
@@ -136,6 +142,8 @@ def is_excluded_domain(value: str) -> bool:
         return True
     host = normalize_domain(value)
     if not host:
+        return False
+    if host in ALLOWED_AGGREGATOR_HOSTS:
         return False
     return any(host == dom or host.endswith("." + dom) for dom in EXCLUDED_ROOT_DOMAINS)
 
@@ -267,15 +275,15 @@ SOURCES_CATALOG: list[dict] = [
     ),
     _src(
         "dailymail", "Daily Mail", "dailymail.co.uk",
-        ["ufo_uap", "paranormal_supernatural", "strange_unexplained", "science_space", "archaeology"],
-        source_type="major_media", authority=0.88,
+        ["ufo_uap", "paranormal_supernatural", "cryptids_creatures", "strange_unexplained", "science_space"],
+        source_type="major_media", authority=0.92,
         feeds=[
             "https://www.dailymail.co.uk/sciencetech/index.rss",
-            "https://www.dailymail.co.uk/news/weird_news/index.rss",
+            "https://www.dailymail.co.uk/news/index.rss",
         ],
         sections=[
             "https://www.dailymail.co.uk/sciencetech/index.html",
-            "https://www.dailymail.co.uk/news/weird_news/index.html",
+            "https://www.dailymail.co.uk/news/index.html",
         ],
         strict_topic_match=True, verified_status="verified_http",
     ),
@@ -4154,12 +4162,12 @@ _VERIFIED_LIVE_HTTP_IDS = frozenset({
     "boston_com", "cambridge_research", "castleofspirits", "cbc", "cbsnews",
     "cfa_harvard", "cnet_science", "cnn", "cnrs_news", "coasttocoastam",
     "anomalist", "cosmiccompanion", "cryptomundo",
-    "csa_canada", "cultofweird", "curiosmos", "dailygrail", "dailymail",
+    "csa_canada", "curiosmos", "dailygrail", "dailymail",
     "dailyrecord", "declassifieduk",
     "dw", "earth_org", "earthsky", "edinburgh_research", "enigmalabs", "esa",
-    "esa_earth", "esa_webb", "esahubble", "eso", "exonews", "explorescu",
-    "express", "fieldmuseum", "forbes_science", "forteanmedia", "foxnews",
-    "france24", "futurism", "ghosthuntingtheories", "ghostinmymachine",
+    "esa_earth", "esa_webb", "esahubble", "eso", "explorescu",
+    "express", "fieldmuseum", "forbes_science", "foxnews",
+    "france24", "futurism", "ghosthuntingtheories",
     "ghosttheory", "ghostvillage", "gizmodo", "globalnews", "grist", "grunge",
     "hakaimagazine", "harvard_gazette", "hauntedplaces", "hauntedrooms_uk",
     "higgypop", "historytoday", "howstuffworks_ufo",
@@ -4168,36 +4176,36 @@ _VERIFIED_LIVE_HTTP_IDS = frozenset({
     "kilauea_hvo", "knowable", "lasvegas_8news", "latest_ufo_sightings",
     "latimes", "liberationtimes", "listverse", "livescience", "mashable_space",
     "mbari", "medievalists", "mentalfloss", "metoffice_uk", "mexiconewsdaily",
-    "mirror", "mit_news", "mittechreview", "monterey_bay_aquarium",
+    "mit_news", "mittechreview", "monterey_bay_aquarium",
     "mufon", "mysteriousbritain", "mysteriouschicago", "nasa", "nasa_jpl",
     "nationalgeographic", "nautilus", "nbcnews", "needtoknow", "newatlas",
     "newsnation", "nhc_noaa", "nhk_world", "noaa", "novataxa", "nrao",
-    "nsf_gov", "nypost", "nytimes", "nzgeo", "oceana", "oceanographic",
+    "nsf_gov", "nypost", "nytimes", "nzgeo", "oceana",
     "openminds", "paranormaldatabase", "paranormalglobe",
-    "paranormalinvestigation", "paranormalnews_media", "paranormalpop",
+    "paranormalnews_media", "paranormalpop",
     "parapsych", "pasthorizons", "pbs", "pelicanist", "penn_museum",
     "phantomsandmonsters", "physicsworld", "politico", "popsci",
     "popularmechanics", "publicdomainreview", "quantamagazine",
     "rubin_observatory", "salon", "sasquatchchronicles", "schmidtocean",
-    "science_org", "sciencealert", "sciencedaily", "scienceinpoland",
+    "science_org", "sciencealert", "sciencedaily",
     "sciencenews", "scientificamerican", "scmp",
     "seismo_iris", "seti", "severe_weather_eu", "singularfortean",
     "skepticalinquirer", "skeptoid", "sky_news_tech", "skynews", "smh",
     "smithsonian", "solfoundation", "space_com", "spacenews", "spaceweather",
-    "spookyisles", "stonepages", "strangerdimensions", "strangesounds",
+    "spookyisles", "stonepages",
     "stsci", "swri_space", "temblor", "tetzoo", "texascryptidhunter",
     "theatlantic", "theaviationist", "theblackvault", "thedebrief",
-    "thehill", "theparacast", "theshadowlands", "thesun", "time_mag",
+    "thehill", "theshadowlands", "thesun", "time_mag",
     "turkiyetoday", "twz", "uapnewscenter", "ufoinsight",
     "ufosightingsdaily", "ufotrail", "ukrinform", "uksa", "undark",
-    "unexplained_co", "universetoday", "usgs", "vice", "walesonline",
+    "universetoday", "usgs", "vice", "walesonline",
     "watchers", "weirdnj", "windbridge", "wired", "yale_e360", "yonhap",
     "bfro", "woodape",
 })
 
 
 def get_sources_for_ui_topic(ui_topic: str) -> list[dict]:
-    """Return deduplicated catalog sources relevant to a UI Topic, preserving category priority order."""
+    """Return deduplicated catalog sources relevant to a UI Topic, prioritizing live verified feeds & sections."""
     cat_order = UI_TOPIC_TO_CATALOG_CATEGORIES.get(ui_topic, ["strange_unexplained"])
     seen_ids = set()
     ordered: list[dict] = []
@@ -4211,10 +4219,10 @@ def get_sources_for_ui_topic(ui_topic: str) -> list[dict]:
             ordered.append(entry)
     ordered.sort(
         key=lambda s: (
-            s["_category_priority"],
             0 if (s.get("verified_status") == "verified_http" or s["id"] in _VERIFIED_LIVE_HTTP_IDS) else 1,
             0 if s.get("feeds") else 1,
-            0 if not s["strict_topic_match"] else 1,
+            s["_category_priority"],
+            0 if s.get("source_type") == "major_media" else (1 if not s["strict_topic_match"] else 2),
             -s["authority"],
             s["name"],
         )
