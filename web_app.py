@@ -412,6 +412,46 @@ def _daily_candidate_is_eligible(item, category, now_utc):
     if not title or not link:
         return False, "missing_title_or_link"
 
+    # Do not treat military construction/procurement as an armed-conflict story.
+    if category == "Wars & global events":
+        infrastructure_terms = (
+            "data center", "data centre", "power plant", "power generation",
+            "commercial power", "request for proposals", "construction contract",
+            "build on army bases", "army installations",
+        )
+        conflict_terms = (
+            "attack", "airstrike", "missile", "invasion", "war", "combat",
+            "battle", "troops", "ceasefire", "shelling", "drone strike",
+        )
+        if any(term in combined for term in infrastructure_terms) and not any(
+            term in combined for term in conflict_terms
+        ):
+            return False, "military_infrastructure_not_conflict"
+
+    # Political incidents involving airspace or leaflet drops are not science news.
+    if category == "Science & discoveries":
+        political_incident_terms = (
+            "leaflet", "airspace violation", "violated its airspace",
+            "counterrevolutionary provocation", "diplomatic protest",
+        )
+        if any(term in combined for term in political_incident_terms):
+            return False, "political_incident_misclassified_as_science"
+
+    # Routine materials analysis is not automatically a historical mystery.
+    if category == "Mysteries & archaeology":
+        routine_archaeology_terms = (
+            "iron ingots analyzed", "iron ingots analysed", "archaeometry",
+            "chemical analysis of iron", "metallurgical analysis",
+        )
+        mystery_context_terms = (
+            "mysterious", "mystery", "unknown", "lost", "forgotten",
+            "undeciphered", "inscription", "ancient kingdom", "hidden tomb",
+        )
+        if any(term in combined for term in routine_archaeology_terms) and not any(
+            term in combined for term in mystery_context_terms
+        ):
+            return False, "routine_archaeology_not_mystery"
+
     # A fresh feed timestamp does not turn a reference page into breaking news.
     path = urlparse(link).path.lower()
     evergreen_paths = (
@@ -631,11 +671,29 @@ def _run_daily_job():
             accepted_for_category = 0
             for item in candidates:
                 target_category = category
+                item_text = (
+                    str(item.get("title") or "") + " " +
+                    str(item.get("summary") or "")
+                ).lower()
                 # UFO/UAP reporting belongs on the UFO desk even when a broad
                 # paranormal query happens to discover the same article.
                 if category == "Paranormal" and _daily_is_explicit_ufo_story(item):
                     target_category = "UFOs & unexplained"
                     filtered["routed_to_ufo_category"] += 1
+                # Airspace/leaflet incidents are global political news, not science.
+                elif category == "Science & discoveries" and (
+                    "leaflet" in item_text or "airspace violation" in item_text
+                    or "violated its airspace" in item_text
+                ):
+                    target_category = "Wars & global events"
+                    filtered["routed_to_global_events"] = filtered.get("routed_to_global_events", 0) + 1
+                # Archaeometric materials studies belong with science, not mysteries.
+                elif category == "Mysteries & archaeology" and (
+                    "iron ingot" in item_text or "archaeometry" in item_text
+                    or "metallurgical analysis" in item_text
+                ):
+                    target_category = "Science & discoveries"
+                    filtered["routed_to_science"] = filtered.get("routed_to_science", 0) + 1
                 eligible, reason = _daily_candidate_is_eligible(item, target_category, now_utc)
                 if not eligible:
                     filtered[reason] = filtered.get(reason, 0) + 1
