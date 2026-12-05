@@ -589,6 +589,17 @@ def _daily_rank_key(item):
     )
 
 
+def _daily_is_explicit_ufo_story(item):
+    text = (str(item.get("title") or "") + " " + str(item.get("summary") or "")).lower()
+    markers = (
+        "ufo", "uap", "unidentified aerial", "unidentified anomalous",
+        "unidentified flying", "pentagon ufo", "pentagon uap",
+        "ufo report", "uap report", "aaro", "nuforc", "mufon",
+        "non-human intelligence", "alien encounter",
+    )
+    return any(marker in text for marker in markers)
+
+
 def _run_daily_job():
     now_utc = datetime.now(timezone.utc)
     stories = []
@@ -597,7 +608,13 @@ def _run_daily_job():
                 "evergreen_reference_page": 0, "evergreen_reference_content": 0,
                 "updated_timestamp_without_news_signal": 0, "duplicate": 0,
                 "category_limit": 0, "political_policy_misclassified_as_science": 0,
-                "legal_story_misclassified_as_war": 0, "speculative_hypothesis": 0}
+                "legal_story_misclassified_as_war": 0, "speculative_hypothesis": 0,
+                "routed_to_ufo_category": 0, "supplemental_searches": 0}
+    supplemental_terms = {
+        "UFOs & unexplained": '(UFO OR UAP OR "unidentified aerial phenomenon" OR "unidentified anomalous phenomena" OR AARO OR "Pentagon UFO" OR "DIA UFO reports" OR "UFO disclosure" OR "UAP hearing")',
+        "Strange events & creatures": '("mysterious creature" OR "strange animal" OR cryptid OR Bigfoot OR Sasquatch OR Mothman OR "unknown sea creature" OR "washed ashore" OR "unusual animal discovery" OR "mystery boom")',
+        "Disasters & extreme events": '(earthquake OR tsunami OR volcanic eruption OR wildfire OR hurricane OR tornado OR flood OR landslide OR avalanche OR "solar storm" OR "geomagnetic storm" OR "meteor fireball")',
+    }
     for category, terms in CATEGORIES.items():
         try:
             candidates, _, _ = discover_and_rank_stories(
@@ -606,19 +623,54 @@ def _run_daily_job():
                 gl="US",
                 hl="EN",
                 period="Past 24 hours",
-                limit=10,
+                limit=12,
                 max_catalog_sources=60,
                 budget_seconds=15.0,
                 enable_fallback=False,
             )
+            accepted_for_category = 0
             for item in candidates:
-                eligible, reason = _daily_candidate_is_eligible(item, category, now_utc)
+                target_category = category
+                # UFO/UAP reporting belongs on the UFO desk even when a broad
+                # paranormal query happens to discover the same article.
+                if category == "Paranormal" and _daily_is_explicit_ufo_story(item):
+                    target_category = "UFOs & unexplained"
+                    filtered["routed_to_ufo_category"] += 1
+                eligible, reason = _daily_candidate_is_eligible(item, target_category, now_utc)
                 if not eligible:
                     filtered[reason] = filtered.get(reason, 0) + 1
                     continue
                 item = dict(item)
-                item["category"] = category
+                item["category"] = target_category
                 stories.append(item)
+                accepted_for_category += 1
+
+            # Empty high-priority desks get one focused second pass with the
+            # fallback news aggregators enabled. This is discovery, not padding:
+            # candidates still pass the same date, noise and relevance filters.
+            focused_terms = supplemental_terms.get(category)
+            if accepted_for_category == 0 and focused_terms:
+                filtered["supplemental_searches"] += 1
+                extra, _, _ = discover_and_rank_stories(
+                    category,
+                    focused_terms,
+                    gl="US",
+                    hl="EN",
+                    period="Past 24 hours",
+                    limit=12,
+                    max_catalog_sources=80,
+                    budget_seconds=9.0,
+                    enable_fallback=True,
+                )
+                for item in extra:
+                    eligible, reason = _daily_candidate_is_eligible(item, category, now_utc)
+                    if not eligible:
+                        filtered[reason] = filtered.get(reason, 0) + 1
+                        continue
+                    item = dict(item)
+                    item["category"] = category
+                    stories.append(item)
+                    accepted_for_category += 1
         except Exception as exc:
             errors.append(category + ": " + type(exc).__name__)
 
