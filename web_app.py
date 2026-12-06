@@ -364,6 +364,8 @@ def search_news_with_diagnostics(category, terms, gl, hl, period, limit, date_fr
         limit=limit,
         date_from=date_from,
         date_to=date_to,
+        max_catalog_sources=75,
+        budget_seconds=45.0,
         enable_fallback=False,
     )
 
