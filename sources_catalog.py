@@ -1117,6 +1117,22 @@ SOURCES_CATALOG: list[dict] = [
         strict_topic_match=False, verified_status="verified_http",
     ),
     _src(
+        "paranormaldaily", "Paranormal Daily", "paranormal.greenrobot.com",
+        ["paranormal_supernatural", "ghosts_hauntings", "cryptids_creatures", "strange_unexplained"],
+        source_type="specialist", authority=0.78,
+        feeds=[],
+        sections=["https://paranormal.greenrobot.com/news"],
+        strict_topic_match=False, verified_status="curated",
+    ),
+    _src(
+        "kaseparanormal", "KASE Paranormal", "kaseparanormal.co.uk",
+        ["paranormal_supernatural", "ghosts_hauntings", "cryptids_creatures", "strange_unexplained"],
+        source_type="specialist", authority=0.76,
+        feeds=[],
+        sections=["https://www.kaseparanormal.co.uk/paranormal-news"],
+        strict_topic_match=False, verified_status="curated",
+    ),
+    _src(
         "paranormalnews_com", "Paranormal News", "paranormalnews.com",
         ["paranormal_supernatural", "ghosts_hauntings", "ufo_uap"],
         source_type="specialist", authority=0.82,
@@ -1645,6 +1661,30 @@ SOURCES_CATALOG: list[dict] = [
     ),
 
     # ==================== 7. STRANGE EVENTS / UNEXPLAINED PHENOMENA ====================
+    _src(
+        "skynews_strange", "Sky News Strange News", "news.sky.com",
+        ["strange_unexplained"],
+        source_type="major_media", authority=0.90,
+        feeds=["https://feeds.skynews.com/feeds/rss/strange.xml"],
+        sections=["https://news.sky.com/topic/strange-news-5723"],
+        strict_topic_match=True, verified_status="curated",
+    ),
+    _src(
+        "take_news_odd", "take.news Odd News", "take.news",
+        ["strange_unexplained"],
+        source_type="specialist", authority=0.75,
+        feeds=[],
+        sections=["https://take.news/odd/"],
+        strict_topic_match=False, verified_status="curated",
+    ),
+    _src(
+        "pgdn_news", "pgdn.news", "pgdn.news",
+        ["strange_unexplained"],
+        source_type="specialist", authority=0.75,
+        feeds=[],
+        sections=["https://pgdn.news/"],
+        strict_topic_match=False, verified_status="curated",
+    ),
     _src(
         "strangesounds", "Strange Sounds", "strangesounds.org",
         ["strange_unexplained", "disasters_unusual", "ufo_uap"],
