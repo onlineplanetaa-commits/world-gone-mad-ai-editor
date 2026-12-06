@@ -462,12 +462,14 @@ def evaluate_topic_relevance(
     if title_primary_hits == 0 and summary_primary_hits == 0 and url_primary_hits == 0:
         return False, 0.0, "no_topic_signal"
 
-    # Require headline/URL presence OR strong summary + editorial context
+    # A clear topic keyword in the headline is already a strong editorial signal.
+    # Requiring a second context word here discarded legitimate short news headlines
+    # such as "UFO sighting reported..." when RSS summaries were missing or very short.
+    # Keep the stricter two-keyword + context rule only for summary-only matches.
     if ui_topic in ("UFOs & unexplained", "Paranormal", "Strange events & creatures"):
-        if title_primary_hits == 0 and url_primary_hits == 0 and (summary_primary_hits < 2 or (title_ctx_hits + summary_ctx_hits) == 0):
-            return False, 0.0, "weak_accidental_mention"
-        if (title_ctx_hits + summary_ctx_hits) == 0 and not from_thematic_section:
-            return False, 0.0, "missing_editorial_context"
+        if title_primary_hits == 0 and url_primary_hits == 0:
+            if summary_primary_hits < 2 or (title_ctx_hits + summary_ctx_hits) == 0:
+                return False, 0.0, "weak_accidental_mention"
 
     score = 0.35
     score += min(0.40, title_primary_hits * 0.22)
