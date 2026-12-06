@@ -5,7 +5,7 @@ filtering is applied to a publisher's own latest-articles feed.
 """
 from datetime import datetime, timezone
 from threading import RLock
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 import html
 import re
 import time
@@ -64,26 +64,51 @@ def _fetch(site):
             items.append({"title":title,"link":link,"published":stamp,"summary":summary})
         return items
     soup = BeautifulSoup(content, "html.parser")
-    candidates = soup.select("article")
-    if not candidates:
-        candidates = soup.select(".post, .entry, .item, .card")
+    # These two publishers render their latest reports as linked cards, not
+    # semantic <article> elements. Their report URLs are stable identifiers.
+    if site["id"] == "uap-globe":
+        anchors = soup.select('a[href*="/cases/"]')
+    elif site["id"] == "ufoindex":
+        anchors = soup.select('a[href*="/report?report="], a[href*="/report/?report="]')
+    else:
+        candidates = soup.select("article, .post, .entry, .item, .card")
+        anchors = []
+        for node in candidates:
+            a = node.find("a", href=True)
+            if a:
+                anchors.append(a)
+
     items, seen = [], set()
-    for node in candidates:
-        a = node.find("a", href=True)
-        h = node.find(["h1","h2","h3","h4"])
-        if not a:
+    for a in anchors:
+        link = urljoin(site["home"].rstrip("/") + "/", a.get("href", "").strip())
+        if link in seen or urlparse(link).scheme not in ("http", "https"):
             continue
-        link = a.get("href","").strip()
-        if link.startswith("/"):
-            link = site["home"].rstrip("/") + link
-        title = _clean((h or a).get_text(" ",strip=True),300)
-        if not title or len(title) < 8 or link in seen or urlparse(link).scheme not in ("http","https"):
+        card = a
+        for parent in a.parents:
+            if getattr(parent, "name", None) in ("article", "li", "div"):
+                card = parent
+                if parent.find(["h1", "h2", "h3", "h4"]):
+                    break
+        heading = a.find(["h1", "h2", "h3", "h4"]) or card.find(["h1", "h2", "h3", "h4"])
+        raw_text = _clean(a.get_text(" ", strip=True), 900)
+        title = _clean(heading.get_text(" ", strip=True), 300) if heading else ""
+        if not title and site["id"] == "ufoindex":
+            report = re.search(r"#(\d+)\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})\s+(.+)", raw_text)
+            if report:
+                tail = report.group(3)
+                place = re.split(r"\s+(?:I |My |We |The |There |It |While |On |At )", tail, maxsplit=1)[0].strip(" .–-")
+                title = "UFO sighting #" + report.group(1) + " — " + place + " — " + report.group(2)
+        if not title:
+            title = raw_text
+        title = _clean(title, 300)
+        if not title or len(title) < 8:
             continue
         seen.add(link)
-        time_node = node.find("time")
-        published = (time_node.get("datetime") or time_node.get_text(" ",strip=True)) if time_node else ""
-        desc = node.find(["p"])
-        items.append({"title":title,"link":link,"published":_clean(published,80),"summary":_clean(desc.get_text(" ",strip=True),420) if desc else ""})
+        time_node = card.find("time")
+        published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
+        desc = card.find("p")
+        summary = _clean(desc.get_text(" ", strip=True), 420) if desc else raw_text
+        items.append({"title": title, "link": link, "published": _clean(published, 80), "summary": summary})
         if len(items) >= 40:
             break
     return items
