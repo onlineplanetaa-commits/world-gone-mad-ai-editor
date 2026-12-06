@@ -334,9 +334,15 @@ def has_commerce_or_noise_signals(
     # Its high-volume episode feed can otherwise dominate cryptid search results.
     if host == "sasquatchchronicles.com" or host.endswith(".sasquatchchronicles.com"):
         return True, "podcast_listener_story_source"
-    # Known product listings, maker marketplaces, technical support forums and cover-art catalogs
-    if host in {"gaitcenter.com", "tindie.com", "bookcoverzone.com", "community.ui.com", "ippowerhouse.com"}:
-        return True, "non_editorial_commerce_or_support_domain"
+    # Known product listings, maker marketplaces, technical support forums,
+    # entertainment catalogs, submission portals, and non-news UFO directories.
+    if host in {
+        "gaitcenter.com", "tindie.com", "bookcoverzone.com", "community.ui.com",
+        "ippowerhouse.com", "chirpbooks.com", "podimo.com", "uapsightings.net",
+        "sighted.com", "momentsapp.no", "athome.fandango.com", "gametrack.app",
+        "st-jamespark.com", "starlust.org",
+    }:
+        return True, "non_editorial_or_catalog_domain"
     if host and host not in ("news.google.com", "bing.com") and is_non_article_url(url):
         return True, "non_article_url"
 
@@ -361,7 +367,17 @@ def has_commerce_or_noise_signals(
     if _SKU_RE.search(combined):
         return True, "sku_listing"
 
-    # 4. Non-editorial noise (gaming, music, movies, tours, jobs, finance, sponsored)
+    # 4. Reject common Google News false positives that are about books,
+    # directories, submission forms, games, or product-like services rather than events.
+    ufo_catalog_phrases = (
+        "secret ufo files", "illustrated history of ufos", "distributor lists",
+        "about uap sightings", "submit a ufo video", "count the aliens",
+        "replay uap sightings on a map", "alien life part",
+    )
+    if any(phrase in title_l for phrase in ufo_catalog_phrases):
+        return True, "ufo_catalog_or_submission_title"
+
+    # 5. Non-editorial noise (gaming, music, movies, tours, jobs, finance, sponsored)
     for term, pattern in _NOISE_PATTERNS:
         if pattern.search(combined):
             return True, f"noise_term:{term}"
