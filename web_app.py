@@ -6,13 +6,14 @@ import socket
 import time
 from difflib import SequenceMatcher
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import quote_plus, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
 import feedparser
-from flask import Flask, render_template_string, request
+from flask import Flask, jsonify, render_template_string, request
 
 from content_filter import evaluate_topic_relevance, has_commerce_or_noise_signals
 from date_extractor import (
@@ -862,6 +863,24 @@ def site_articles(site_id):
                                   updated=updated, error=error, cached=cached)
 
 
+@app.get("/sites/status")
+def sites_status():
+    """Return each source's current article identifiers for browser-side alerts."""
+    site_ids = [site["id"] for group in SITE_GROUPS for site in group["sites"]]
+    result = {}
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        futures = {executor.submit(get_site_articles, site_id, False): site_id for site_id in site_ids}
+        for future in as_completed(futures):
+            site_id = futures[future]
+            try:
+                _, articles, _, _, _ = future.result()
+                result[site_id] = [{"link": a.get("link", ""), "title": a.get("title", "")}
+                                   for a in articles[:40] if a.get("link")]
+            except Exception:
+                result[site_id] = []
+    return jsonify({"sources": result, "checked_at": datetime.now(timezone.utc).isoformat()})
+
+
 SITES_PAGE = r"""
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sites · World Gone Mad AI Editor</title><style>
@@ -871,12 +890,42 @@ main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:27px;font
 .topnav{display:flex;gap:10px;margin-top:14px}.topnav a,.button{display:inline-block;padding:8px 14px;border:1px solid #454750;border-radius:6px;text-decoration:none;color:#fff}.topnav a:hover,.button:hover{background:#292b31}
 .panel,.site-card{background:#1b1d22;border:1px solid #34363d;border-radius:9px;padding:18px;margin:16px 0}
 .site-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.site-card{display:block;color:#fff;text-decoration:none;margin:0}.site-card:hover{border-color:#d52b32}.site-card small{display:block;color:#aaa;margin-top:5px}
+.new-dot{display:none;float:right;background:#e32636;color:white;font-size:11px;font-weight:bold;padding:2px 7px;border-radius:12px;animation:wgmBlink 1s infinite}
+.new-dot.active{display:inline-block}@keyframes wgmBlink{0%,100%{opacity:1}50%{opacity:.2}}
+.alert-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}.alert-controls button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:9px 13px;cursor:pointer}.alert-controls label{display:flex;align-items:center;gap:7px;color:#ddd;font-size:14px}
 h2{font-size:21px;margin:0 0 12px}.muted{color:#aaa;font-size:14px}a{color:#ff777d}
 </style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites</a></nav></header>
-<main><section class="panel"><h2>Source websites</h2><p class="muted">Choose a publication to view its latest posts. Lists refresh automatically when the cache expires; use Refresh to fetch them immediately.</p></section>
+<main><section class="panel"><h2>Source websites</h2><p class="muted">Choose a publication to view its latest posts. New articles are checked automatically every 5 minutes while this page is open.</p>
+<div class="alert-controls"><button type="button" id="enable-alerts">Enable desktop notifications</button><label><input type="checkbox" id="sound-alert"> Play sound for new articles</label><span class="muted" id="alert-status">Alerts are off until configured.</span></div></section>
 {% for group in groups %}<section class="panel"><h2>{{group.title}}</h2><div class="site-grid">
-{% for s in group.sites %}<a class="site-card" href="/sites/{{s.id}}"><strong>{{s.name}}</strong><small>{{s.domain}} · {{s.description}}</small></a>{% endfor %}
-</div></section>{% endfor %}</main></body></html>
+{% for s in group.sites %}<a class="site-card" href="/sites/{{s.id}}"><strong>{{s.name}} <span class="new-dot" data-site-badge="{{s.id}}">NEW</span></strong><small>{{s.domain}} · {{s.description}}</small></a>{% endfor %}
+</div></section>{% endfor %}</main>
+<script>
+(function(){
+var KEY='wgm_sites_known_v1', PENDING='wgm_sites_pending_v1', NOTIFIED='wgm_sites_notified_v1', SOUND='wgm_sites_sound_v1';
+function read(k){try{return JSON.parse(localStorage.getItem(k)||'{}')}catch(e){return {}}}
+function write(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+var known=read(KEY),pending=read(PENDING),notified=read(NOTIFIED);
+var sound=document.getElementById('sound-alert'),btn=document.getElementById('enable-alerts'),status=document.getElementById('alert-status');
+sound.checked=localStorage.getItem(SOUND)==='1';
+function updateBadges(){var total=0;Object.keys(pending).forEach(function(id){var n=(pending[id]||[]).length;total+=n;var el=document.querySelector('[data-site-badge="'+id+'"]');if(el)el.classList.toggle('active',n>0);});status.textContent=total?total+' new article(s) found.':'No new articles detected.';}
+function beep(){try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=880;gain.gain.setValueAtTime(.18,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.45);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.45);osc.onended=function(){ctx.close();};}catch(e){}}
+btn.addEventListener('click',function(){if(!('Notification' in window)){status.textContent='Desktop notifications are not supported by this browser.';return;}Notification.requestPermission().then(function(p){status.textContent=p==='granted'?'Desktop notifications enabled.': 'Notification permission was not granted.';});});
+sound.addEventListener('change',function(){localStorage.setItem(SOUND,sound.checked?'1':'0');if(sound.checked)beep();});
+function notify(title,count){if(localStorage.getItem(SOUND)==='1')beep();if('Notification' in window&&Notification.permission==='granted'){try{new Notification('World Gone Mad — new articles',{body:count+' new article(s): '+title,icon:'/favicon.ico'});}catch(e){}}}
+function poll(){fetch('/sites/status',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('status');return r.json();}).then(function(data){
+var sources=data.sources||{},first=!localStorage.getItem(KEY),newTitles=[],newCount=0;
+Object.keys(sources).forEach(function(id){var items=sources[id]||[],links=items.map(function(x){return x.link;}).filter(Boolean);
+if(!known[id]){if(links.length)known[id]=links;return;}
+var fresh=items.filter(function(x){return x.link&&!known[id].includes(x.link)&&!(pending[id]||[]).includes(x.link);});
+if(fresh.length){pending[id]=(pending[id]||[]).concat(fresh.map(function(x){return x.link;}));newCount+=fresh.length;fresh.slice(0,3).forEach(function(x){newTitles.push(x.title);});}
+});
+write(KEY,known);write(PENDING,pending);updateBadges();
+if(!first&&newCount){notify(newTitles.slice(0,2).join(' / ')||'New stories from followed sites',newCount);}
+}).catch(function(){status.textContent='Could not check sources; will retry automatically.';});}
+updateBadges();poll();setInterval(poll,300000);
+})();
+</script></body></html>
 """
 
 SITE_ARTICLES_PAGE = r"""
@@ -897,6 +946,7 @@ h2{font-size:21px;margin:0 0 8px}h3{font-size:18px;margin:0 0 8px}.meta,.muted{c
 {% else %}<section class="panel">No articles could be retrieved from this source right now. Use Refresh to try again or open the source website.</section>{% endif %}
 </main><script>
 function showMoreArticles(){var items=document.querySelectorAll('.site-article');var shown=0;for(var i=0;i<items.length;i++){if(items[i].style.display==='none'&&shown<10){items[i].style.display='block';shown++;}}if(document.querySelectorAll('.site-article[style*="display: none"]').length===0){var b=document.getElementById('load-more');if(b)b.style.display='none';}}
+(function(){try{var id={{site.id|tojson}},links={{articles|map(attribute='link')|list|tojson}},known=JSON.parse(localStorage.getItem('wgm_sites_known_v1')||'{}'),pending=JSON.parse(localStorage.getItem('wgm_sites_pending_v1')||'{}');known[id]=links;delete pending[id];localStorage.setItem('wgm_sites_known_v1',JSON.stringify(known));localStorage.setItem('wgm_sites_pending_v1',JSON.stringify(pending));}catch(e){}})();
 setTimeout(function(){window.location.reload();},600000);
 </script></body></html>
 """
