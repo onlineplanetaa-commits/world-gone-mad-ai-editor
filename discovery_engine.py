@@ -1517,10 +1517,12 @@ def _process_source(
 
 _TOPIC_GOOGLE_QUERIES = {
     "UFOs & unexplained": (
-        '(UFO OR UAP OR "unidentified flying object" OR "unidentified aerial")',
-        '("Pentagon UFO" OR "UFO report" OR "UAP hearing" OR "UFO sighting" OR "alien encounter")',
-        '("mystery drones" OR "drone swarm" OR "glowing orb" OR "non-human intelligence" OR AARO) (UFO OR UAP OR alien OR Pentagon OR military)',
-        '(UFO OR UAP OR "unidentified flying" OR "mystery drone" OR "alien") (site:dailymail.co.uk OR site:dailymail.com OR site:theguardian.com OR site:bbc.com OR site:nypost.com OR site:newsnationnow.com OR site:independent.co.uk OR site:mirror.co.uk OR site:foxnews.com OR site:nbcnews.com OR site:scmp.com)',
+        '"UFO sightings"',
+        '"UAP sightings" OR "unidentified aerial phenomena sightings"',
+        '"UFO encounter" OR "UAP encounter" OR "alien encounter"',
+        '"UFO footage" OR "UAP footage" OR "UFO video"',
+        '("Pentagon UFO report" OR "Pentagon UAP report" OR "UAP investigation" OR "UFO investigation")',
+        '("UFO sightings" OR "UAP sightings" OR "UFO encounter") (site:dailymail.co.uk OR site:dailymail.com OR site:theguardian.com OR site:bbc.com OR site:nypost.com OR site:newsnationnow.com OR site:independent.co.uk OR site:mirror.co.uk OR site:foxnews.com OR site:nbcnews.com OR site:scmp.com)',
     ),
     "Paranormal": (
         '(paranormal OR "ghost sighting" OR poltergeist OR "haunted house")',
