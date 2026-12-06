@@ -23,6 +23,9 @@ from date_extractor import (
 )
 from discovery_engine import discover_and_rank_stories
 from search_jobs import SearchJobManager, SearchQueueBusyError
+
+from site_feeds import SITE_GROUPS, get_site_articles, get_site_catalog
+
 from sources_catalog import (
     EXCLUDED_ROOT_DOMAINS,
     get_catalog_stats,
@@ -182,11 +185,11 @@ button,.button{display:inline-block;background:#d52b32;color:#fff;border:0;borde
 button:hover,.button:hover{background:#b91f26}.muted{color:#b5b6bd;font-size:14px}.source{color:#ff777d}.checks{background:#15161a;padding:12px;border-radius:6px}.checks p{margin:5px 0}
 .story{border-left:4px solid #d52b32}.story p{color:#d3d3d7}.meta{color:#aaa;font-size:13px}.notice{padding:12px;border-radius:6px;background:#292b31;margin:12px 0}.ok{border-left:4px solid #55a86b}.warn{border-left:4px solid #e1ad45}.draft{white-space:pre-wrap;background:#111318;padding:16px;border-radius:6px}
 footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:13px}
-a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
+.topnav{display:flex;gap:10px;margin-top:14px}.topnav a{display:inline-block;padding:7px 13px;border:1px solid #454750;border-radius:6px;text-decoration:none;color:#fff}.topnav a:hover{background:#292b31}.site-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.site-card{display:block;background:#1b1d22;border:1px solid #34363d;border-radius:8px;padding:14px;text-decoration:none;color:#fff}.site-card:hover{border-color:#d52b32}.site-card small{display:block;color:#aaa;margin-top:5px}a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 </style>
 </head>
 <body>
-<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div></header>
+<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites</a></nav></header>
 <main>
 <div class="notice warn">Research only. Nothing is published automatically. Search results are leads, not verified facts. Always check the original report.</div>
 <section class="panel">
@@ -842,6 +845,57 @@ def _render_job_state(job, limit=None):
         filtered_count=res.get("filtered_count", 0),
         search_stats=stats_copy or None,
     )
+
+
+
+@app.get("/sites")
+def sites_index():
+    return render_template_string(SITES_PAGE, groups=SITE_GROUPS, catalog=get_site_catalog())
+
+
+@app.get("/sites/<site_id>")
+def site_articles(site_id):
+    site, articles, updated, error, cached = get_site_articles(site_id, force=request.args.get("refresh") == "1")
+    if site is None:
+        return "Site not found", 404
+    return render_template_string(SITE_ARTICLES_PAGE, site=site, articles=articles,
+                                  updated=updated, error=error, cached=cached)
+
+
+SITES_PAGE = r"""
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sites · World Gone Mad AI Editor</title><style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f3f3;font:16px Arial;line-height:1.5}
+header{background:#18191d;border-bottom:3px solid #d52b32;padding:22px max(20px,calc((100% - 1050px)/2))}
+main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:27px;font-weight:bold}.brand span{color:#ef454b}.sub{color:#b7b7bd;margin-top:5px}
+.topnav{display:flex;gap:10px;margin-top:14px}.topnav a,.button{display:inline-block;padding:8px 14px;border:1px solid #454750;border-radius:6px;text-decoration:none;color:#fff}.topnav a:hover,.button:hover{background:#292b31}
+.panel,.site-card{background:#1b1d22;border:1px solid #34363d;border-radius:9px;padding:18px;margin:16px 0}
+.site-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.site-card{display:block;color:#fff;text-decoration:none;margin:0}.site-card:hover{border-color:#d52b32}.site-card small{display:block;color:#aaa;margin-top:5px}
+h2{font-size:21px;margin:0 0 12px}.muted{color:#aaa;font-size:14px}a{color:#ff777d}
+</style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites</a></nav></header>
+<main><section class="panel"><h2>Source websites</h2><p class="muted">Choose a publication to view its latest posts. Lists refresh automatically when the cache expires; use Refresh to fetch them immediately.</p></section>
+{% for group in groups %}<section class="panel"><h2>{{group.title}}</h2><div class="site-grid">
+{% for s in group.sites %}<a class="site-card" href="/sites/{{s.id}}"><strong>{{s.name}}</strong><small>{{s.domain}} · {{s.description}}</small></a>{% endfor %}
+</div></section>{% endfor %}</main></body></html>
+"""
+
+SITE_ARTICLES_PAGE = r"""
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{site.name}} · World Gone Mad AI Editor</title><style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f3f3;font:16px Arial;line-height:1.5}
+header{background:#18191d;border-bottom:3px solid #d52b32;padding:22px max(20px,calc((100% - 1050px)/2))}
+main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:27px;font-weight:bold}.brand span{color:#ef454b}.sub{color:#b7b7bd;margin-top:5px}
+.topnav{display:flex;gap:10px;margin-top:14px}.topnav a,.button{display:inline-block;padding:8px 14px;border:1px solid #454750;border-radius:6px;text-decoration:none;color:#fff}.button{background:#d52b32;border:0}.topnav a:hover,.button:hover{background:#292b31}
+.panel,.story{background:#1b1d22;border:1px solid #34363d;border-radius:9px;padding:18px;margin:16px 0}.story{border-left:4px solid #d52b32}
+h2{font-size:21px;margin:0 0 8px}h3{font-size:18px;margin:0 0 8px}.meta,.muted{color:#aaa;font-size:13px}a{color:#ff777d}.error{background:#382b20;padding:12px;border-radius:6px}
+</style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">All sites</a></nav></header>
+<main><section class="panel"><h2>{{site.name}}</h2><p class="muted">{{site.description}} · <a href="{{site.home}}" target="_blank" rel="noopener">Open website</a></p>
+<p class="muted">Last refreshed: {{updated or "Not available"}}{% if cached %} · Cached list{% endif %}</p><a class="button" href="/sites/{{site.id}}?refresh=1">Refresh list now</a></section>
+{% if error %}<div class="error">{{error}}</div>{% endif %}
+{% if articles %}{% for a in articles %}<article class="story"><h3><a href="{{a.link}}" target="_blank" rel="noopener noreferrer">{{a.title}}</a></h3><div class="meta">{{a.published or "Date not provided"}}</div>{% if a.summary %}<p>{{a.summary}}</p>{% endif %}</article>{% endfor %}
+{% else %}<section class="panel">No articles could be retrieved from this source right now. Use Refresh to try again or open the source website.</section>{% endif %}
+</main></body></html>
+"""
 
 
 @app.get("/")
