@@ -1316,7 +1316,10 @@ def _process_source(
                 discovered_extra_feeds.append(af)
 
         article_fetches = 0
-        for card in cards[:25]:
+        card_limit = 80 if source.get("id") in {
+            "uapglobe", "ufosighting_report", "ufoindex", "ufosightingsdaily"
+        } else 25
+        for card in cards[:card_limit]:
             if not _time_left():
                 break
             if telemetry:
@@ -1768,7 +1771,7 @@ def discover_and_rank_stories(
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start_ts = time.monotonic()
     total_deadline = start_ts + budget_seconds
-    # Scan a focused slice of the topic catalog first, while reserving time for Google News.
+    # Scan focused specialist sources first; the web app disables news-aggregator fallback.
     direct_deadline = start_ts + (budget_seconds * 0.45 if enable_fallback else budget_seconds)
     fallback_deadline = start_ts + max(10.0, budget_seconds * 0.96)
 
