@@ -1517,12 +1517,12 @@ def _process_source(
 
 _TOPIC_GOOGLE_QUERIES = {
     "UFOs & unexplained": (
-        '"UFO sightings"',
-        '"UAP sightings" OR "unidentified aerial phenomena sightings"',
-        '"UFO encounter" OR "UAP encounter" OR "alien encounter"',
-        '"UFO footage" OR "UAP footage" OR "UFO video"',
-        '("Pentagon UFO report" OR "Pentagon UAP report" OR "UAP investigation" OR "UFO investigation")',
-        '("UFO sightings" OR "UAP sightings" OR "UFO encounter") (site:dailymail.co.uk OR site:dailymail.com OR site:theguardian.com OR site:bbc.com OR site:nypost.com OR site:newsnationnow.com OR site:independent.co.uk OR site:mirror.co.uk OR site:foxnews.com OR site:nbcnews.com OR site:scmp.com)',
+        '("UFO spotted" OR "UFO sighting" OR "UAP spotted" OR "UAP sighting")',
+        '("strange object in the sky" OR "mysterious object in the sky" OR "unusual object in the sky") (UFO OR UAP OR unidentified)',
+        '("UFO caught on camera" OR "UFO captured on video" OR "UAP caught on camera" OR "mysterious object caught on camera")',
+        '("mysterious lights in the sky" OR "strange lights in the sky" OR "glowing object in the sky") (UFO OR UAP OR unidentified)',
+        '("residents saw" OR "locals spotted" OR "witnesses reported" OR "people spotted") (UFO OR UAP OR "strange object" OR "mysterious lights")',
+        '("UFO over" OR "UAP over" OR "strange object over") (volcano OR city OR town OR ocean OR airport OR mountain OR Mexico OR Brazil)',
     ),
     "Paranormal": (
         '(paranormal OR "ghost sighting" OR poltergeist OR "haunted house")',
