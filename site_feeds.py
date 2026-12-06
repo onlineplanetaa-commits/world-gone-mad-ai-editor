@@ -83,31 +83,48 @@ def _fetch(site):
         link = urljoin(site["home"].rstrip("/") + "/", a.get("href", "").strip())
         if link in seen or urlparse(link).scheme not in ("http", "https"):
             continue
-        card = a
-        for parent in a.parents:
-            if getattr(parent, "name", None) in ("article", "li", "div"):
-                card = parent
-                if parent.find(["h1", "h2", "h3", "h4"]):
-                    break
-        heading = a.find(["h1", "h2", "h3", "h4"]) or card.find(["h1", "h2", "h3", "h4"])
-        raw_text = _clean(a.get_text(" ", strip=True), 900)
-        title = _clean(heading.get_text(" ", strip=True), 300) if heading else ""
-        if not title and site["id"] == "ufoindex":
-            report = re.search(r"#(\d+)\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})\s+(.+)", raw_text)
+        raw_text = _clean(a.get_text(" ", strip=True), 1200)
+        if site["id"] == "ufoindex":
+            # UFOIndex puts the entire report card inside one anchor. Do not
+            # walk up to a shared grid <div>: that repeats the first report's
+            # description for every card.
+            if raw_text.lower().startswith("all reports") or "Every approved report, newest first" in raw_text:
+                continue
+            report = re.search(
+                r"(.+?,\s*[A-Z]{2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2},\s+\d{4})\s*[·•]?\s*#(\d+)\s*(.*)",
+                raw_text
+            )
             if report:
-                tail = report.group(3)
-                place = re.split(r"\s+(?:I |My |We |The |There |It |While |On |At )", tail, maxsplit=1)[0].strip(" .–-")
-                title = "UFO sighting #" + report.group(1) + " — " + place + " — " + report.group(2)
-        if not title:
-            title = raw_text
+                place, month, day_year, report_id, description = report.groups()
+                title = _clean(place, 180) + " — " + month + " " + day_year
+                published = month + " " + day_year
+                summary = _clean(description, 420)
+            else:
+                # Keep a useful fallback only for genuine numbered report cards.
+                number = re.search(r"#(\d+)", raw_text)
+                if not number:
+                    continue
+                title = "UFO sighting #" + number.group(1)
+                published = ""
+                summary = _clean(raw_text[number.end():], 420)
+        else:
+            card = a
+            for parent in a.parents:
+                if getattr(parent, "name", None) in ("article", "li", "div"):
+                    card = parent
+                    if parent.find(["h1", "h2", "h3", "h4"]):
+                        break
+            heading = a.find(["h1", "h2", "h3", "h4"]) or card.find(["h1", "h2", "h3", "h4"])
+            title = _clean(heading.get_text(" ", strip=True), 300) if heading else raw_text
+            time_node = card.find("time")
+            published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
+            desc = card.find("p")
+            summary = _clean(desc.get_text(" ", strip=True), 420) if desc else raw_text
+
         title = _clean(title, 300)
-        if not title or len(title) < 8:
+        if not title or len(title) < 8 or link in seen:
             continue
         seen.add(link)
-        time_node = card.find("time")
-        published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
-        desc = card.find("p")
-        summary = _clean(desc.get_text(" ", strip=True), 420) if desc else raw_text
         items.append({"title": title, "link": link, "published": _clean(published, 80), "summary": summary})
         if len(items) >= 40:
             break
