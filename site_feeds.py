@@ -22,10 +22,10 @@ SITE_GROUPS = [
         {"id":"ufo-sightings-daily","name":"UFO Sightings Daily","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"UFO reports, photos and videos","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
     ]},
     {"title": "Paranormal and unexplained", "sites": [
-        {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Paranormal, mysteries and strange events","kind":"rss","url":"https://www.unexplained-mysteries.com/forum/forum/9-news-discussion/rss/"},
-        {"id":"mysterious-universe","name":"Mysterious Universe","domain":"mysteriousuniverse.org","home":"https://mysteriousuniverse.org/","description":"Paranormal reports and unexplained phenomena","kind":"rss","url":"https://mysteriousuniverse.org/feed/"},
-        {"id":"the-anomalist","name":"The Anomalist","domain":"anomalist.com","home":"https://www.anomalist.com/","description":"Daily anomalous and unexplained news","kind":"rss","url":"https://www.anomalist.com/feed/"},
-        {"id":"paranormal-news","name":"Paranormal News","domain":"paranormalnews.com","home":"https://paranormalnews.com/","description":"Paranormal stories and reports","kind":"rss","url":"https://paranormalnews.com/feed/"},
+        {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Paranormal, mysteries and strange events","kind":"rss","url":"https://www.unexplained-mysteries.com/news/umnews.xml"},
+        {"id":"mysterious-universe","name":"Mysterious Universe","domain":"mysteriousuniverse.org","home":"https://mysteriousuniverse.org/","description":"Paranormal reports and unexplained phenomena","kind":"html","url":"https://mysteriousuniverse.org/"},
+        {"id":"the-anomalist","name":"The Anomalist","domain":"anomalist.com","home":"https://www.anomalist.com/","description":"Daily anomalous and unexplained news","kind":"html","url":"https://www.anomalist.com/"},
+        {"id":"paranormal-news","name":"Paranormal Daily","domain":"paranormal.greenrobot.com","home":"https://paranormal.greenrobot.com/","description":"Ghost, haunting, cryptid and folklore headlines","kind":"rss","url":"https://paranormal.greenrobot.com/news/rss"},
     ]},
     {"title": "Strange news, curiosities and videos", "sites": [
         {"id":"oddity-central","name":"Oddity Central","domain":"odditycentral.com","home":"https://www.odditycentral.com/","description":"Unusual people, events and curiosities","kind":"rss","url":"https://www.odditycentral.com/feed"},
@@ -64,6 +64,60 @@ def _fetch(site):
             items.append({"title":title,"link":link,"published":stamp,"summary":summary})
         return items
     soup = BeautifulSoup(content, "html.parser")
+    # Publisher-specific HTML layouts.
+    if site["id"] == "mysterious-universe":
+        items = []
+        for heading in soup.find_all(["h2", "h3", "h4"]):
+            a = heading.find("a", href=True)
+            if not a:
+                continue
+            title = _clean(a.get_text(" ", strip=True), 300)
+            link = urljoin(site["home"], a.get("href", ""))
+            if not title or len(title) < 8 or urlparse(link).netloc.lower() not in ("mysteriousuniverse.org", "www.mysteriousuniverse.org"):
+                continue
+            card = heading
+            for parent in heading.parents:
+                if getattr(parent, "name", None) in ("article", "li", "div"):
+                    card = parent
+                    if parent.find("time") or parent.find("p"):
+                        break
+            time_node = card.find("time")
+            published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
+            if not published:
+                text = _clean(card.get_text(" ", strip=True), 700)
+                date_match = re.search(r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{1,2},?\\s+\\d{4}", text)
+                published = date_match.group(0) if date_match else ""
+            desc = card.find("p")
+            summary = _clean(desc.get_text(" ", strip=True), 420) if desc else ""
+            items.append({"title":title,"link":link,"published":published,"summary":summary})
+        # Homepage's Latest Articles block is already ordered newest first.
+        unique, seen_links = [], set()
+        for item in items:
+            if item["link"] not in seen_links:
+                seen_links.add(item["link"]); unique.append(item)
+        return unique[:40]
+    if site["id"] == "the-anomalist":
+        items, seen_links = [], set()
+        # The Anomalist publishes dated daily digests with outbound story links.
+        # Ignore its long recommended-sites directory above the first dated digest.
+        all_anchors = soup.find_all("a", href=True)
+        digest_started = False
+        for a in all_anchors:
+            label = _clean(a.get_text(" ", strip=True), 300)
+            if re.fullmatch(r"(January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2}", label):
+                digest_started = True
+                continue
+            if not digest_started or not label or len(label) < 18:
+                continue
+            link = urljoin(site["home"], a.get("href", ""))
+            host = urlparse(link).netloc.lower()
+            if not host or host.endswith("anomalist.com") or link in seen_links:
+                continue
+            seen_links.add(link)
+            items.append({"title":label,"link":link,"published":"","summary":""})
+            if len(items) >= 40:
+                break
+        return items
     # These two publishers render their latest reports as linked cards, not
     # semantic <article> elements. Their report URLs are stable identifiers.
     if site["id"] == "uap-globe":
