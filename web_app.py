@@ -894,7 +894,7 @@ h2{font-size:21px;margin:0 0 8px}h3{font-size:18px;margin:0 0 8px}.meta,.muted{c
 {% if error %}<div class="error">{{error}}</div>{% endif %}
 {% if articles %}{% for a in articles %}<article class="story"><h3><a href="{{a.link}}" target="_blank" rel="noopener noreferrer">{{a.title}}</a></h3><div class="meta">{{a.published or "Date not provided"}}</div>{% if a.summary %}<p>{{a.summary}}</p>{% endif %}</article>{% endfor %}
 {% else %}<section class="panel">No articles could be retrieved from this source right now. Use Refresh to try again or open the source website.</section>{% endif %}
-</main></body></html>
+</main><script>setTimeout(function(){window.location.reload();},600000);</script></body></html>
 """
 
 
