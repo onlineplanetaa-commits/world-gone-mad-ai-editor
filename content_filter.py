@@ -340,7 +340,9 @@ def has_commerce_or_noise_signals(
         "gaitcenter.com", "tindie.com", "bookcoverzone.com", "community.ui.com",
         "ippowerhouse.com", "chirpbooks.com", "podimo.com", "uapsightings.net",
         "sighted.com", "momentsapp.no", "athome.fandango.com", "gametrack.app",
-        "st-jamespark.com", "starlust.org",
+        "st-jamespark.com", "starlust.org", "beyond-reality.org",
+        "politicalsaucer.substack.com", "levitationproductions.com",
+        "truefans.fm", "flickmovies.com",
     }:
         return True, "non_editorial_or_catalog_domain"
     if host and host not in ("news.google.com", "bing.com") and is_non_article_url(url):
@@ -373,6 +375,10 @@ def has_commerce_or_noise_signals(
         "secret ufo files", "illustrated history of ufos", "distributor lists",
         "about uap sightings", "submit a ufo video", "count the aliens",
         "replay uap sightings on a map", "alien life part",
+        "responsible editorial policy", "ufo witness -", "shows |",
+        "cast, ratings & reviews", "cast ratings and reviews",
+        "prophecy", "predicted a ufo invasion", "ufo invasion?",
+        "mysterious ufo encounters and reported meetings",
     )
     if any(phrase in title_l for phrase in ufo_catalog_phrases):
         return True, "ufo_catalog_or_submission_title"
