@@ -1653,7 +1653,9 @@ def _fetch_fallback_results(
             telemetry.inc("timeout_count" if status == 0 else "error_count")
         return label, engine, status, []
 
-    pool = ThreadPoolExecutor(max_workers=min(2, max(1, len(feeds))))
+    # Run the small fixed set of Google/Bing queries concurrently; two workers serialize
+    # several 10-second network waits and can leave valid results stranded past the deadline.
+    pool = ThreadPoolExecutor(max_workers=min(7, max(1, len(feeds))))
     try:
         futs = [pool.submit(_one, u, lbl, eng_name) for u, lbl, eng_name in feeds]
         pending = set(futs)
@@ -1770,8 +1772,10 @@ def discover_and_rank_stories(
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start_ts = time.monotonic()
     total_deadline = start_ts + budget_seconds
-    direct_deadline = start_ts + (budget_seconds * 0.90 if enable_fallback else budget_seconds)
-    fallback_deadline = start_ts + max(8.0, budget_seconds - 1.0)
+    # Reserve enough of the run for Google/Bing results to finish and be collected.
+    # The catalog scan must not consume almost the entire budget before fallback results arrive.
+    direct_deadline = start_ts + (budget_seconds * 0.55 if enable_fallback else budget_seconds)
+    fallback_deadline = start_ts + max(10.0, budget_seconds * 0.92)
 
     sources = get_sources_for_ui_topic(ui_topic)
     selected_sources = sources[:max_catalog_sources]
