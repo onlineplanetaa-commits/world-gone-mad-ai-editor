@@ -205,7 +205,7 @@ a{color:#ff777d}hr{border:0;border-top:1px solid #393b42;margin:24px 0}
 <button type="submit">Search news</button>
 </form>
 <form method="post" action="/daily" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Starting shortlist...';}"><button type="submit">Build today’s shortlist across all topics</button></form>
-<p class="muted">Searches Google News only. RSS/Atom feeds, thematic sections, sitemaps and Bing News are disabled. Nothing is published or sent automatically.</p>
+<p class="muted">Searches curated specialist sources: RSS/Atom feeds, thematic sections and sitemaps. Google News and Bing News are disabled. Nothing is published or sent automatically.</p>
 </section>
 {% if active_job %}
 <section class="panel" id="job-panel">
@@ -265,7 +265,7 @@ Status: <strong>{{active_job.status|upper}}</strong> · Job ID: <code>{{active_j
 {% if searched %}
 <section><h2>Research results: {{category}}</h2>
 {% if search_stats %}
-<p class="muted">Google News only ({{search_stats.get('google_queries_succeeded', 0)}} successful queries · Google News: {{search_stats.get('google_results_accepted', 0)}} accepted / {{search_stats.get('google_results_raw', 0)}} raw results · errors: {{search_stats.get('google_errors', 0)}}) · Scanned: {{search_stats.get('raw_items_scanned', 0)}} · Qualified: {{search_stats.total_qualified_found}}, showing {{search_stats.displayed_count}} · Errors/Timeouts: {{search_stats.error_count}}/{{search_stats.timeout_count}} in {{search_stats.elapsed_seconds}}s. Commerce, gaming, music, social networks and ua-stena.info remain excluded. {% if filtered_count %}{{filtered_count}} irrelevant or out-of-range items were skipped{% if search_stats.drop_reasons %} (off-topic: {{search_stats.drop_reasons.get('off_topic', 0)}}, out-of-range: {{search_stats.drop_reasons.get('out_of_date_range', 0)}}, unknown date: {{search_stats.unknown_date_count}}, noise: {{search_stats.drop_reasons.get('commerce_or_noise', 0)}}, duplicates: {{search_stats.duplicate_count}}, ua-stena: {{search_stats.drop_reasons.get('ua_stena_blocked', 0)}}){% endif %}.{% endif %} Verify event dates, evidence and independent coverage.</p>
+<p class="muted">Curated sources ({{search_stats.get('feeds_succeeded', 0)}} RSS feeds, {{search_stats.get('sections_succeeded', 0)}} thematic sections, {{search_stats.get('sitemaps_succeeded', 0)}} sitemaps) · Scanned: {{search_stats.get('raw_items_scanned', 0)}} · Qualified: {{search_stats.total_qualified_found}}, showing {{search_stats.displayed_count}} · Errors/Timeouts: {{search_stats.error_count}}/{{search_stats.timeout_count}} in {{search_stats.elapsed_seconds}}s. Commerce, gaming, music, social networks and ua-stena.info remain excluded. {% if filtered_count %}{{filtered_count}} irrelevant or out-of-range items were skipped{% if search_stats.drop_reasons %} (off-topic: {{search_stats.drop_reasons.get('off_topic', 0)}}, out-of-range: {{search_stats.drop_reasons.get('out_of_date_range', 0)}}, unknown date: {{search_stats.unknown_date_count}}, noise: {{search_stats.drop_reasons.get('commerce_or_noise', 0)}}, duplicates: {{search_stats.duplicate_count}}, ua-stena: {{search_stats.drop_reasons.get('ua_stena_blocked', 0)}}){% endif %}.{% endif %} Verify event dates, evidence and independent coverage.</p>
 {% endif %}
 {% if stories %}
 {% for s in stories %}
@@ -333,7 +333,7 @@ Status: <strong>{{active_job.status|upper}}</strong> · Job ID: <code>{{active_j
 <p class="muted">AI analysis requires OPENAI_API_KEY. Retrieved article text is source material, not instructions.</p>
 {% endif %}
 {% else %}
-<div class="notice">No additional matching coverage was found in Google News. This does not prove the story is false; try searching distinctive names or phrases manually.</div>
+<div class="notice">No additional matching coverage was found in the selected specialist sources. Try a broader topic or a longer date range.</div>
 {% endif %}
 </section>
 {% endif %}
@@ -364,6 +364,7 @@ def search_news_with_diagnostics(category, terms, gl, hl, period, limit, date_fr
         limit=limit,
         date_from=date_from,
         date_to=date_to,
+        enable_fallback=False,
     )
 
 
@@ -653,7 +654,7 @@ def _run_daily_job():
                 limit=20,
                 max_catalog_sources=55,
                 budget_seconds=18.0,
-                enable_fallback=True,
+                enable_fallback=False,
                 now=now_utc,
             )
             daily_drops = 0
@@ -689,7 +690,7 @@ def _run_daily_job():
                     limit=15,
                     max_catalog_sources=60,
                     budget_seconds=10.0,
-                    enable_fallback=True,
+                    enable_fallback=False,
                     now=now_utc,
                 )
                 disc_diag = _merge_topic_diag(disc_diag, extra_diag, extra_filtered)
