@@ -1755,12 +1755,13 @@ def discover_and_rank_stories(
     date_to: str = "",
     max_catalog_sources: int = 120,
     budget_seconds: float = 28.0,
-    enable_fallback: bool = True,
+    enable_fallback: bool = False,
     now: Optional[datetime] = None,
 ) -> tuple[list[dict], int, dict]:
-    """Run Google News-only discovery + filtering + ranking.
+    """Run curated catalog discovery + filtering + ranking; news aggregators are disabled by default.
 
-    The thematic catalog, RSS/Atom feeds, sitemaps and Bing News are intentionally disabled.
+    Scans selected RSS/Atom feeds, thematic sections and sitemaps. Google News/Bing News
+    can only run when explicitly enabled by a caller (not used by the web app).
     User's `limit` ONLY slices the final display output.
     Returns (ranked_stories[:limit], filtered_count, diagnostics).
     """
