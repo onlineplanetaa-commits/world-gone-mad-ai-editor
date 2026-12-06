@@ -1525,14 +1525,16 @@ _TOPIC_GOOGLE_QUERIES = {
         '("UFO over" OR "UAP over" OR "strange object over") (volcano OR city OR town OR ocean OR airport OR mountain OR Mexico OR Brazil)',
     ),
     "Paranormal": (
-        '(paranormal OR "ghost sighting" OR poltergeist OR "haunted house")',
-        '("paranormal investigation" OR "supernatural encounter" OR haunting OR apparition OR "shadow figure")',
-        '(ghost OR haunted OR paranormal OR supernatural) (site:dailymail.co.uk OR site:dailymail.com OR site:nypost.com OR site:mirror.co.uk OR site:thesun.co.uk OR site:independent.co.uk OR site:express.co.uk OR site:coasttocoastam.com)',
+        '("ghost sighting" OR "ghost caught on camera" OR "haunted house" OR poltergeist OR apparition)',
+        '("paranormal encounter" OR "strange noises" OR "shadow figure" OR "unexplained footsteps" OR "mysterious figure")',
+        '(Bigfoot OR Sasquatch OR cryptid OR "strange creature" OR "mysterious creature" OR "unexplained encounter")',
+        '(ghost OR haunting OR paranormal OR cryptid) (site:paranormalnews.media OR site:paranormalnews.com OR site:paranormalglobe.com OR site:paranormal.greenrobot.com OR site:kaseparanormal.co.uk OR site:coasttocoastam.com)',
     ),
     "Strange events & creatures": (
         '(Bigfoot OR Sasquatch OR cryptid OR Yeti OR "Loch Ness" OR Mothman OR Chupacabra)',
         '("strange creature" OR "mysterious creature" OR "unknown sea creature" OR "washed ashore" OR "mystery boom")',
-        '("strange creature" OR "mysterious creature" OR "deep-sea creature" OR Bigfoot OR cryptid OR "washed ashore") (site:dailymail.co.uk OR site:dailymail.com OR site:bbc.com OR site:theguardian.com OR site:livescience.com OR site:nypost.com OR site:nbcnews.com OR site:mirror.co.uk)',
+        '("bizarre incident" OR "strange discovery" OR "unusual animal" OR "weird news" OR "odd news" OR "curious case")',
+        '("strange creature" OR "mysterious creature" OR "deep-sea creature" OR Bigfoot OR cryptid OR "washed ashore") (site:dailymail.co.uk OR site:bbc.com OR site:theguardian.com OR site:livescience.com OR site:nypost.com OR site:nbcnews.com OR site:news.sky.com OR site:take.news OR site:pgdn.news)',
     ),
 }
 
@@ -1580,7 +1582,7 @@ def _build_fallback_feeds(
             "google",
         ))
 
-    # Google News is the sole discovery provider. Bing and catalog feeds are disabled.
+    # Google News is the fallback discovery provider; curated specialist feeds are scanned separately.
     return feeds
 
 
@@ -1765,14 +1767,33 @@ def discover_and_rank_stories(
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start_ts = time.monotonic()
     total_deadline = start_ts + budget_seconds
-    # Reserve enough of the run for Google/Bing results to finish and be collected.
-    # The catalog scan must not consume almost the entire budget before fallback results arrive.
-    direct_deadline = start_ts + (budget_seconds * 0.55 if enable_fallback else budget_seconds)
-    fallback_deadline = start_ts + max(10.0, budget_seconds * 0.92)
+    # Scan a focused slice of the topic catalog first, while reserving time for Google News.
+    direct_deadline = start_ts + (budget_seconds * 0.45 if enable_fallback else budget_seconds)
+    fallback_deadline = start_ts + max(10.0, budget_seconds * 0.96)
 
-    # Google News only: do not scan the thematic catalog, RSS/Atom feeds or sitemaps.
-    sources: list[dict] = []
-    selected_sources: list[dict] = []
+    sources = get_sources_for_ui_topic(ui_topic)
+    focus_ids = {
+        "UFOs & unexplained": (
+            "ufosightingsdaily", "latest_ufo_sightings", "ufowatch", "uapglobe",
+            "ufosighting_report", "ufoindex", "thedailyalien", "tracktheunknown",
+            "nuforc", "mufon", "openminds", "ufoinsight",
+        ),
+        "Paranormal": (
+            "paranormalnews_media", "paranormalnews_com", "paranormaldaily",
+            "kaseparanormal", "paranormalglobe", "paranormaldatabase",
+            "ghostvillage", "ghosttheory", "phantomsandmonsters",
+        ),
+        "Strange events & creatures": (
+            "skynews_strange", "take_news_odd", "pgdn_news", "strangesounds",
+            "anomalist", "atlasobscura", "mentalfloss", "livescience",
+            "cryptomundo", "bfro", "woodape",
+        ),
+    }.get(ui_topic, ())
+    by_id = {src["id"]: src for src in sources}
+    focused = [by_id[sid] for sid in focus_ids if sid in by_id]
+    focused_ids = {src["id"] for src in focused}
+    remaining = [src for src in sources if src["id"] not in focused_ids]
+    selected_sources = (focused + remaining)[:max_catalog_sources]
     rate_limiter = DomainRateLimiter(min_interval=0.15, max_per_domain=10)
     agg_rate_limiter = DomainRateLimiter(min_interval=0.25, max_per_domain=12)
     visited_urls: set[str] = set()
