@@ -54,6 +54,10 @@ COMMERCE_AND_PRODUCT_TERMS = (
     "cube 5x5", "speed cube", "speedcube", "14-pack", "12-pack", "6-pack", "foreo",
     "face mask", "cross stitch", "embroidery", "tattoo", "sweater", "pendant", "pendants",
     "necklace", "scolymia", "world wide corals", "coral frag",
+    "decal", "decals", "watch", "watches", "coat", "maternity coat",
+    "colour changing lamp", "color changing lamp", "ufo lamp", "lamp", "book cover", "book covers",
+    "illustrations", "diy kit", "synth kit", "drum synth", "limited edition watch", "recraft",
+    "new no tags", "no tags card", "fan creations", "3in decal", "3 in 1", "3-in-1", "uap-ac-shd",
     "card game", "the card game", "board game", "scenario pack", "expansion pack", "tabletop game",
     "discount code", "promo code", "sku ", "model #", "part #", "item #", "price:", "$",
 )
