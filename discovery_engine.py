@@ -1559,7 +1559,7 @@ def _build_fallback_feeds(
     period: str,
     sources: list[dict],
 ) -> list[tuple[str, str, str]]:
-    """Construct compact, high-recall Google News & Bing News RSS queries for each topic."""
+    """Construct Google News RSS queries; Google News is the only discovery provider."""
     when_hint = RANGE_QUERY_HINTS.get(period, "")
     base_exclude = "-site:ua-stena.info -site:www.ua-stena.info"
     hl_l = (hl or "en").lower()
@@ -1578,16 +1578,7 @@ def _build_fallback_feeds(
             "google",
         ))
 
-    # Bing News RSS does not support `when:` or long -site chains; keep queries crisp and short.
-    bing_queries = _TOPIC_BING_QUERIES.get(ui_topic) or (terms[:120],)
-    for bq in bing_queries:
-        feeds.append((
-            "https://www.bing.com/news/search?q="
-            + quote_plus(f"{bq} -site:ua-stena.info")
-            + "&format=rss&setlang=en-us",
-            "Bing News",
-            "bing",
-        ))
+    # Google News is the sole discovery provider. Bing and catalog feeds are disabled.
     return feeds
 
 
@@ -1614,7 +1605,7 @@ def _fetch_fallback_results(
     deadline: float,
     telemetry: Optional[RunTelemetry] = None,
 ) -> tuple[list[dict], int]:
-    """Run Google News & Bing News RSS discovery with strict noise/topic/date filtering."""
+    """Run Google News RSS discovery with strict noise/topic/date filtering."""
     feeds = _build_fallback_feeds(ui_topic, terms, gl, hl, period, sources)
     raw_items: list[tuple[dict, str, str]] = []
     filtered = 0
@@ -1763,10 +1754,10 @@ def discover_and_rank_stories(
     enable_fallback: bool = True,
     now: Optional[datetime] = None,
 ) -> tuple[list[dict], int, dict]:
-    """Run full thematic catalog discovery + parallel Google/Bing news search + filtering + ranking.
+    """Run Google News-only discovery + filtering + ranking.
 
-    User's `limit` ONLY slices the final display output; all matching sources up to
-    `max_catalog_sources` plus Google News & Bing News run concurrently inside `budget_seconds`.
+    The thematic catalog, RSS/Atom feeds, sitemaps and Bing News are intentionally disabled.
+    User's `limit` ONLY slices the final display output.
     Returns (ranked_stories[:limit], filtered_count, diagnostics).
     """
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -1777,8 +1768,9 @@ def discover_and_rank_stories(
     direct_deadline = start_ts + (budget_seconds * 0.55 if enable_fallback else budget_seconds)
     fallback_deadline = start_ts + max(10.0, budget_seconds * 0.92)
 
-    sources = get_sources_for_ui_topic(ui_topic)
-    selected_sources = sources[:max_catalog_sources]
+    # Google News only: do not scan the thematic catalog, RSS/Atom feeds or sitemaps.
+    sources: list[dict] = []
+    selected_sources: list[dict] = []
     rate_limiter = DomainRateLimiter(min_interval=0.15, max_per_domain=10)
     agg_rate_limiter = DomainRateLimiter(min_interval=0.25, max_per_domain=12)
     visited_urls: set[str] = set()
