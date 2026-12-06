@@ -45,7 +45,7 @@ def get_site_catalog():
 
 def _clean(value, limit=500):
     value = BeautifulSoup(str(value or ""), "html.parser").get_text(" ", strip=True)
-    return re.sub(r"\\s+", " ", html.unescape(value)).strip()[:limit]
+    return re.sub(r"\s+", " ", html.unescape(value)).strip()[:limit]
 
 def _fetch(site):
     response = requests.get(site["url"], headers=_HEADERS, timeout=(5, 12))
