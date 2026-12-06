@@ -1,0 +1,111 @@
+"""Direct per-publisher article lists for the Sites section.
+
+This is separate from the general discovery/search pipeline: no topic keyword
+filtering is applied to a publisher's own latest-articles feed.
+"""
+from datetime import datetime, timezone
+from threading import RLock
+from urllib.parse import urlparse
+import html
+import re
+import time
+
+import feedparser
+import requests
+from bs4 import BeautifulSoup
+
+SITE_GROUPS = [
+    {"title": "UFO / UAP sightings", "sites": [
+        {"id":"uap-globe","name":"UAP Globe","domain":"uapglobe.com","home":"https://uapglobe.com","description":"Recent UAP reports and sightings","kind":"html","url":"https://uapglobe.com/recent"},
+        {"id":"ufo-sighting-report","name":"UFO Sighting Report","domain":"ufosighting.report","home":"https://ufosighting.report/","description":"Sightings archive and new reports","kind":"rss","url":"https://ufosighting.report/feed.xml"},
+        {"id":"ufoindex","name":"UFOIndex","domain":"ufoindex.com","home":"https://www.ufoindex.com","description":"UFO sighting index and reports","kind":"html","url":"https://www.ufoindex.com"},
+        {"id":"ufo-sightings-daily","name":"UFO Sightings Daily","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"UFO reports, photos and videos","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
+    ]},
+    {"title": "Paranormal and unexplained", "sites": [
+        {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Paranormal, mysteries and strange events","kind":"rss","url":"https://www.unexplained-mysteries.com/forum/forum/9-news-discussion/rss/"},
+        {"id":"mysterious-universe","name":"Mysterious Universe","domain":"mysteriousuniverse.org","home":"https://mysteriousuniverse.org/","description":"Paranormal reports and unexplained phenomena","kind":"rss","url":"https://mysteriousuniverse.org/feed/"},
+        {"id":"the-anomalist","name":"The Anomalist","domain":"anomalist.com","home":"https://www.anomalist.com/","description":"Daily anomalous and unexplained news","kind":"rss","url":"https://www.anomalist.com/feed/"},
+        {"id":"paranormal-news","name":"Paranormal News","domain":"paranormalnews.com","home":"https://paranormalnews.com/","description":"Paranormal stories and reports","kind":"rss","url":"https://paranormalnews.com/feed/"},
+    ]},
+    {"title": "Strange news, curiosities and videos", "sites": [
+        {"id":"oddity-central","name":"Oddity Central","domain":"odditycentral.com","home":"https://www.odditycentral.com/","description":"Unusual people, events and curiosities","kind":"rss","url":"https://www.odditycentral.com/feed"},
+        {"id":"upi-odd-news","name":"UPI Odd News","domain":"upi.com","home":"https://www.upi.com/Odd_News/","description":"Unusual and curious news from around the world","kind":"rss","url":"https://www.upi.com/rss/Odd_News/"},
+        {"id":"laughing-squid","name":"Laughing Squid","domain":"laughingsquid.com","home":"https://laughingsquid.com/","description":"Unusual art, culture, science and videos","kind":"rss","url":"https://laughingsquid.com/feed/"},
+        {"id":"ufosightings-video","name":"UFO Sightings Daily · videos","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"Latest sighting clips, footage and visual reports","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
+    ]},
+]
+_SITE_LOOKUP = {s["id"]: s for g in SITE_GROUPS for s in g["sites"]}
+_CACHE = {}
+_LOCK = RLock()
+_CACHE_TTL = 600
+_HEADERS = {"User-Agent":"Mozilla/5.0 (compatible; WorldGoneMadSites/1.0)", "Accept":"application/rss+xml, application/atom+xml, application/xml, text/html;q=0.9, */*;q=0.8"}
+
+def get_site_catalog():
+    return SITE_GROUPS
+
+def _clean(value, limit=500):
+    value = BeautifulSoup(str(value or ""), "html.parser").get_text(" ", strip=True)
+    return re.sub(r"\\s+", " ", html.unescape(value)).strip()[:limit]
+
+def _fetch(site):
+    response = requests.get(site["url"], headers=_HEADERS, timeout=(5, 12))
+    response.raise_for_status()
+    content = response.content[:2500000]
+    if site["kind"] == "rss":
+        parsed = feedparser.parse(content)
+        items = []
+        for entry in parsed.entries[:60]:
+            title = _clean(entry.get("title"), 300)
+            link = str(entry.get("link") or "").strip()
+            if not title or not link or urlparse(link).scheme not in ("http","https"):
+                continue
+            stamp = entry.get("published") or entry.get("updated") or ""
+            summary = _clean(entry.get("summary") or entry.get("description"), 420)
+            items.append({"title":title,"link":link,"published":stamp,"summary":summary})
+        return items
+    soup = BeautifulSoup(content, "html.parser")
+    candidates = soup.select("article")
+    if not candidates:
+        candidates = soup.select(".post, .entry, .item, .card")
+    items, seen = [], set()
+    for node in candidates:
+        a = node.find("a", href=True)
+        h = node.find(["h1","h2","h3","h4"])
+        if not a:
+            continue
+        link = a.get("href","").strip()
+        if link.startswith("/"):
+            link = site["home"].rstrip("/") + link
+        title = _clean((h or a).get_text(" ",strip=True),300)
+        if not title or len(title) < 8 or link in seen or urlparse(link).scheme not in ("http","https"):
+            continue
+        seen.add(link)
+        time_node = node.find("time")
+        published = (time_node.get("datetime") or time_node.get_text(" ",strip=True)) if time_node else ""
+        desc = node.find(["p"])
+        items.append({"title":title,"link":link,"published":_clean(published,80),"summary":_clean(desc.get_text(" ",strip=True),420) if desc else ""})
+        if len(items) >= 40:
+            break
+    return items
+
+def get_site_articles(site_id, force=False):
+    site = _SITE_LOOKUP.get(site_id)
+    if not site:
+        return None, [], None, "Unknown site.", False
+    now = time.time()
+    with _LOCK:
+        cached = _CACHE.get(site_id)
+        if cached and not force and now - cached["fetched_at"] < _CACHE_TTL:
+            return site, cached["articles"], cached["updated"], None, True
+    try:
+        articles = _fetch(site)
+        updated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        with _LOCK:
+            _CACHE[site_id] = {"articles":articles,"updated":updated,"fetched_at":now}
+        return site, articles, updated, None if articles else "The source responded, but no article entries were detected.", False
+    except Exception as exc:
+        with _LOCK:
+            old = _CACHE.get(site_id)
+        if old:
+            return site, old["articles"], old["updated"], "Could not refresh the source; showing the last saved list (" + type(exc).__name__ + ").", True
+        return site, [], None, "Could not retrieve this source right now (" + type(exc).__name__ + ").", False
