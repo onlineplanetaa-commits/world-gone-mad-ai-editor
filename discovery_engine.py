@@ -1563,7 +1563,7 @@ def _build_fallback_feeds(
     period: str,
     sources: list[dict],
 ) -> list[tuple[str, str, str]]:
-    """Construct Google News RSS queries; Google News is the only discovery provider."""
+    """Construct Google News RSS fallback queries for the active topic."""
     when_hint = RANGE_QUERY_HINTS.get(period, "")
     base_exclude = "-site:ua-stena.info -site:www.ua-stena.info"
     hl_l = (hl or "en").lower()
