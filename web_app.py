@@ -190,7 +190,7 @@ footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:
 </style>
 </head>
 <body>
-<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites</a></nav></header>
+<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites <span class="new-dot" id="sites-menu-badge">NEW</span></a></nav></header>
 <main>
 <div class="notice warn">Research only. Nothing is published automatically. Search results are leads, not verified facts. Always check the original report.</div>
 <section class="panel">
@@ -895,7 +895,7 @@ main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:27px;font
 .alert-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}.alert-controls button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:9px 13px;cursor:pointer}.alert-controls label{display:flex;align-items:center;gap:7px;color:#ddd;font-size:14px}
 h2{font-size:21px;margin:0 0 12px}.muted{color:#aaa;font-size:14px}a{color:#ff777d}
 </style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites</a></nav></header>
-<main><section class="panel"><h2>Source websites</h2><p class="muted">Choose a publication to view its latest posts. New articles are checked automatically every 5 minutes while this page is open.</p>
+<main><section class="panel"><h2>Source websites</h2><p class="muted">Choose a publication to view its latest posts. New articles are checked automatically about every 10 minutes while this page is open.</p>
 <div class="alert-controls"><button type="button" id="enable-alerts">Enable desktop notifications</button><label><input type="checkbox" id="sound-alert"> Play sound for new articles</label><span class="muted" id="alert-status">Alerts are off until configured.</span></div></section>
 {% for group in groups %}<section class="panel"><h2>{{group.title}}</h2><div class="site-grid">
 {% for s in group.sites %}<a class="site-card" href="/sites/{{s.id}}"><strong>{{s.name}} <span class="new-dot" data-site-badge="{{s.id}}">NEW</span></strong><small>{{s.domain}} · {{s.description}}</small></a>{% endfor %}
@@ -908,7 +908,7 @@ function write(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 var known=read(KEY),pending=read(PENDING),notified=read(NOTIFIED);
 var sound=document.getElementById('sound-alert'),btn=document.getElementById('enable-alerts'),status=document.getElementById('alert-status');
 sound.checked=localStorage.getItem(SOUND)==='1';
-function updateBadges(){var total=0;Object.keys(pending).forEach(function(id){var n=(pending[id]||[]).length;total+=n;var el=document.querySelector('[data-site-badge="'+id+'"]');if(el)el.classList.toggle('active',n>0);});status.textContent=total?total+' new article(s) found.':'No new articles detected.';}
+function updateBadges(){var total=0;Object.keys(pending).forEach(function(id){var n=(pending[id]||[]).length;total+=n;var el=document.querySelector('[data-site-badge="'+id+'"]');if(el)el.classList.toggle('active',n>0);});var menu=document.getElementById('sites-menu-badge');if(menu)menu.classList.toggle('active',total>0);status.textContent=total?total+' new article(s) found.':'No new articles detected.';}
 function beep(){try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=880;gain.gain.setValueAtTime(.18,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.45);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.45);osc.onended=function(){ctx.close();};}catch(e){}}
 btn.addEventListener('click',function(){if(!('Notification' in window)){status.textContent='Desktop notifications are not supported by this browser.';return;}Notification.requestPermission().then(function(p){status.textContent=p==='granted'?'Desktop notifications enabled.': 'Notification permission was not granted.';});});
 sound.addEventListener('change',function(){localStorage.setItem(SOUND,sound.checked?'1':'0');if(sound.checked)beep();});
@@ -923,7 +923,7 @@ if(fresh.length){pending[id]=(pending[id]||[]).concat(fresh.map(function(x){retu
 write(KEY,known);write(PENDING,pending);updateBadges();
 if(!first&&newCount){notify(newTitles.slice(0,2).join(' / ')||'New stories from followed sites',newCount);}
 }).catch(function(){status.textContent='Could not check sources; will retry automatically.';});}
-updateBadges();poll();setInterval(poll,300000);
+updateBadges();poll();setInterval(poll,600000);
 })();
 </script></body></html>
 """
