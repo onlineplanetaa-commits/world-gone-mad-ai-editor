@@ -100,7 +100,7 @@ def _fetch(site):
         items, seen_links = [], set()
         # The Anomalist publishes dated daily digests with outbound story links.
         # Ignore its long recommended-sites directory above the first dated digest.
-        date_marker = soup.find(string=re.compile(r"(January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2}"))
+        date_marker = soup.find(string=re.compile(r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}"))
         if date_marker:
             for a in date_marker.find_all_next("a", href=True):
                 label = _clean(a.get_text(" ", strip=True), 300)
