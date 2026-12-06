@@ -479,9 +479,23 @@ def evaluate_topic_relevance(
     title_ctx_hits = sum(1 for kw in context_terms if _contains_keyword(title_l, kw))
     summary_ctx_hits = sum(1 for kw in context_terms if _contains_keyword(summary_l, kw))
 
-    # Dedicated single-topic thematic sections already provide strong editorial context
-    # when the article itself matches the requested topic in title, summary, or URL.
+    # Dedicated UFO sighting archives often use descriptive headlines without the
+    # words UFO/UAP (for example, "silent white orbs over Seoul"). Their host itself
+    # supplies the topic context, so do not discard genuine sighting records for that.
+    dedicated_topic_hosts = {
+        "UFOs & unexplained": (
+            "uapglobe.com", "ufosighting.report", "ufoindex.com",
+            "ufosightingsdaily.com", "latest-ufo-sightings.net",
+        ),
+        "Paranormal": (),
+        "Strange events & creatures": (),
+    }
     if from_thematic_section and not strict_source:
+        from urllib.parse import urlparse as _urlparse
+        host = (_urlparse(url).hostname or "").lower()
+        if any(host == d or host.endswith("." + d) for d in dedicated_topic_hosts.get(ui_topic, ())):
+            score = min(1.0, 0.74 + 0.10 * (title_primary_hits + summary_primary_hits))
+            return True, score, "dedicated_archive_context"
         if title_primary_hits >= 1 or summary_primary_hits >= 1 or url_primary_hits >= 1:
             score = min(1.0, 0.68 + 0.14 * title_primary_hits + 0.05 * (title_ctx_hits + summary_ctx_hits))
             return True, score, "thematic_section_match"
