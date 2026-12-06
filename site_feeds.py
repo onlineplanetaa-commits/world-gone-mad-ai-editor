@@ -28,10 +28,9 @@ SITE_GROUPS = [
         {"id":"paranormal-news","name":"Paranormal Daily","domain":"paranormal.greenrobot.com","home":"https://paranormal.greenrobot.com/","description":"Ghost, haunting, cryptid and folklore headlines","kind":"rss","url":"https://paranormal.greenrobot.com/news/rss"},
     ]},
     {"title": "Strange news, curiosities and videos", "sites": [
-        {"id":"oddity-central","name":"Oddity Central","domain":"odditycentral.com","home":"https://www.odditycentral.com/","description":"Unusual people, events and curiosities","kind":"rss","url":"https://www.odditycentral.com/feed"},
-        {"id":"upi-odd-news","name":"UPI Odd News","domain":"upi.com","home":"https://www.upi.com/Odd_News/","description":"Unusual and curious news from around the world","kind":"rss","url":"https://www.upi.com/rss/Odd_News/"},
+        {"id":"oddity-central","name":"Oddity Central","domain":"odditycentral.com","home":"https://www.odditycentral.com/","description":"Unusual people, events and curiosities","kind":"html","url":"https://www.odditycentral.com/"},
+        {"id":"upi-odd-news","name":"UPI Odd News","domain":"upi.com","home":"https://www.upi.com/Odd_News/","description":"Unusual and curious news from around the world","kind":"rss","url":"https://rss.upi.com/news/odd_news.rss"},
         {"id":"laughing-squid","name":"Laughing Squid","domain":"laughingsquid.com","home":"https://laughingsquid.com/","description":"Unusual art, culture, science and videos","kind":"rss","url":"https://laughingsquid.com/feed/"},
-        {"id":"ufosightings-video","name":"UFO Sightings Daily · videos","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"Latest sighting clips, footage and visual reports","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
     ]},
 ]
 _SITE_LOOKUP = {s["id"]: s for g in SITE_GROUPS for s in g["sites"]}
@@ -65,6 +64,37 @@ def _fetch(site):
         return items
     soup = BeautifulSoup(content, "html.parser")
     # Publisher-specific HTML layouts.
+    if site["id"] == "oddity-central":
+        items, seen_links = [], set()
+        # Current Oddity Central homepage exposes the latest stories as linked
+        # headings (the old /feed endpoint redirects to the homepage).
+        for heading in soup.find_all(["h2", "h3", "h4"]):
+            a = heading.find("a", href=True)
+            if not a:
+                continue
+            title = _clean(a.get_text(" ", strip=True), 300)
+            link = urljoin(site["home"], a.get("href", ""))
+            if not title or len(title) < 12 or link in seen_links:
+                continue
+            if urlparse(link).netloc.lower() not in ("odditycentral.com", "www.odditycentral.com"):
+                continue
+            if link.rstrip("/") == site["home"].rstrip("/"):
+                continue
+            seen_links.add(link)
+            card = heading
+            for parent in heading.parents:
+                if getattr(parent, "name", None) in ("article", "li", "div"):
+                    card = parent
+                    if parent.find("time") or parent.find("p"):
+                        break
+            time_node = card.find("time")
+            published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
+            desc = card.find("p")
+            summary = _clean(desc.get_text(" ", strip=True), 420) if desc else ""
+            items.append({"title":title,"link":link,"published":published,"summary":summary})
+            if len(items) >= 40:
+                break
+        return items
     if site["id"] == "mysterious-universe":
         items = []
         for heading in soup.find_all(["h2", "h3", "h4"]):
