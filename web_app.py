@@ -892,9 +892,13 @@ h2{font-size:21px;margin:0 0 8px}h3{font-size:18px;margin:0 0 8px}.meta,.muted{c
 <main><section class="panel"><h2>{{site.name}}</h2><p class="muted">{{site.description}} · <a href="{{site.home}}" target="_blank" rel="noopener">Open website</a></p>
 <p class="muted">Last refreshed: {{updated or "Not available"}}{% if cached %} · Cached list{% endif %}</p><a class="button" href="/sites/{{site.id}}?refresh=1">Refresh list now</a></section>
 {% if error %}<div class="error">{{error}}</div>{% endif %}
-{% if articles %}{% for a in articles %}<article class="story"><h3><a href="{{a.link}}" target="_blank" rel="noopener noreferrer">{{a.title}}</a></h3><div class="meta">{{a.published or "Date not provided"}}</div>{% if a.summary %}<p>{{a.summary}}</p>{% endif %}</article>{% endfor %}
+{% if articles %}<p class="muted">{{articles|length}} articles available · showing the 10 latest</p>{% for a in articles %}<article class="story site-article" {% if loop.index0 >= 10 %}style="display:none"{% endif %}><h3><a href="{{a.link}}" target="_blank" rel="noopener noreferrer">{{a.title}}</a></h3><div class="meta">{{a.published or "Date not provided"}}</div>{% if a.summary %}<p>{{a.summary}}</p>{% endif %}</article>{% endfor %}
+{% if articles|length > 10 %}<div style="text-align:center;margin:22px 0"><button class="button" id="load-more" type="button" onclick="showMoreArticles()">Show 10 more</button></div>{% endif %}
 {% else %}<section class="panel">No articles could be retrieved from this source right now. Use Refresh to try again or open the source website.</section>{% endif %}
-</main><script>setTimeout(function(){window.location.reload();},600000);</script></body></html>
+</main><script>
+function showMoreArticles(){var items=document.querySelectorAll('.site-article');var shown=0;for(var i=0;i<items.length;i++){if(items[i].style.display==='none'&&shown<10){items[i].style.display='block';shown++;}}if(document.querySelectorAll('.site-article[style*="display: none"]').length===0){var b=document.getElementById('load-more');if(b)b.style.display='none';}}
+setTimeout(function(){window.location.reload();},600000);
+</script></body></html>
 """
 
 
