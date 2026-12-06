@@ -66,24 +66,25 @@ def _fetch(site):
     # Publisher-specific HTML layouts.
     if site["id"] == "oddity-central":
         items, seen_links = [], set()
-        # Current Oddity Central homepage exposes the latest stories as linked
-        # headings (the old /feed endpoint redirects to the homepage).
-        for heading in soup.find_all(["h2", "h3", "h4"]):
-            a = heading.find("a", href=True)
-            if not a:
+        # Story cards on the current homepage are plain linked elements rather
+        # than h2/h3/h4 headings. Match the site's category/story URL pattern.
+        for a in soup.find_all("a", href=True):
+            link = urljoin(site["home"], a.get("href", "").strip())
+            parsed_url = urlparse(link)
+            if parsed_url.netloc.lower() not in ("odditycentral.com", "www.odditycentral.com"):
+                continue
+            # Current article URLs look like /animals/story-title-xxxx.html.
+            if not re.match(r"^/[a-z0-9-]+/[^/?#]+\.html$", parsed_url.path, re.I):
+                continue
+            if link in seen_links:
                 continue
             title = _clean(a.get_text(" ", strip=True), 300)
-            link = urljoin(site["home"], a.get("href", ""))
-            if not title or len(title) < 12 or link in seen_links:
-                continue
-            if urlparse(link).netloc.lower() not in ("odditycentral.com", "www.odditycentral.com"):
-                continue
-            if link.rstrip("/") == site["home"].rstrip("/"):
+            if not title or len(title) < 12:
                 continue
             seen_links.add(link)
-            card = heading
-            for parent in heading.parents:
-                if getattr(parent, "name", None) in ("article", "li", "div"):
+            card = a
+            for parent in a.parents:
+                if getattr(parent, "name", None) in ("article", "li", "div", "section"):
                     card = parent
                     if parent.find("time") or parent.find("p"):
                         break
