@@ -68,7 +68,7 @@ NON_EDITORIAL_NOISE_TERMS = (
     "game mod", "pc mod", "minecraft mod", "skyrim mod", "gta mod", "nexus mods",
     "dlc", "esports", "esports tournament", "grand final", "palutena", "dreamleague",
     "game merchandise", "gaming merch", "asmodee",
-    "spotify", "soundcloud", "soundcloud track", "bandcamp", "apple music",
+    "spotify", "soundcloud", "soundcloud track", "bandcamp", "apple music", "podcast", "podcast episode",
     "album", "vinyl", "reissue", "record label", "tracklist", "discography",
     "eu distro", "us distro", "distro",
     "music video", "single release", "concert tour", "tour dates", "tribute to",
@@ -96,7 +96,7 @@ NON_EDITORIAL_NOISE_TERMS = (
     "sponsored content", "paid post", "partner content", "advertisement", "advertorial",
     "horoscope", "full moon calendar", "moon phases", "half marathon", "fun run",
     "snowshoe race", "running race", "penfriend", "pen pal", "watch online porn",
-    "adult video", "xxx",
+    "adult video", "xxx", "video - fbi-uap-",
 )
 
 # Regex patterns for episode numbers, SKU codes, price tags, etc.
@@ -330,6 +330,9 @@ def has_commerce_or_noise_signals(
     # Its high-volume episode feed can otherwise dominate cryptid search results.
     if host == "sasquatchchronicles.com" or host.endswith(".sasquatchchronicles.com"):
         return True, "podcast_listener_story_source"
+    # Known product listings, maker marketplaces, technical support forums and cover-art catalogs
+    if host in {"gaitcenter.com", "tindie.com", "bookcoverzone.com", "community.ui.com", "ippowerhouse.com"}:
+        return True, "non_editorial_commerce_or_support_domain"
     if host and host not in ("news.google.com", "bing.com") and is_non_article_url(url):
         return True, "non_article_url"
 
