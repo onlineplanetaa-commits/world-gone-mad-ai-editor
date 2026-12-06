@@ -85,7 +85,7 @@ def _fetch(site):
             published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
             if not published:
                 text = _clean(card.get_text(" ", strip=True), 700)
-                date_match = re.search(r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{1,2},?\\s+\\d{4}", text)
+                date_match = re.search(r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},?\s+\d{4}", text)
                 published = date_match.group(0) if date_match else ""
             desc = card.find("p")
             summary = _clean(desc.get_text(" ", strip=True), 420) if desc else ""
@@ -100,23 +100,20 @@ def _fetch(site):
         items, seen_links = [], set()
         # The Anomalist publishes dated daily digests with outbound story links.
         # Ignore its long recommended-sites directory above the first dated digest.
-        all_anchors = soup.find_all("a", href=True)
-        digest_started = False
-        for a in all_anchors:
-            label = _clean(a.get_text(" ", strip=True), 300)
-            if re.fullmatch(r"(January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2}", label):
-                digest_started = True
-                continue
-            if not digest_started or not label or len(label) < 18:
-                continue
-            link = urljoin(site["home"], a.get("href", ""))
-            host = urlparse(link).netloc.lower()
-            if not host or host.endswith("anomalist.com") or link in seen_links:
-                continue
-            seen_links.add(link)
-            items.append({"title":label,"link":link,"published":"","summary":""})
-            if len(items) >= 40:
-                break
+        date_marker = soup.find(string=re.compile(r"(January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2}"))
+        if date_marker:
+            for a in date_marker.find_all_next("a", href=True):
+                label = _clean(a.get_text(" ", strip=True), 300)
+                if not label or len(label) < 18:
+                    continue
+                link = urljoin(site["home"], a.get("href", ""))
+                host = urlparse(link).netloc.lower()
+                if not host or host.endswith("anomalist.com") or link in seen_links:
+                    continue
+                seen_links.add(link)
+                items.append({"title":label,"link":link,"published":"","summary":""})
+                if len(items) >= 40:
+                    break
         return items
     # These two publishers render their latest reports as linked cards, not
     # semantic <article> elements. Their report URLs are stable identifiers.
