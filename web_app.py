@@ -169,7 +169,7 @@ def fetch_article_text(url):
 
 PAGE = r"""
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -190,25 +190,25 @@ footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:
 </style>
 </head>
 <body>
-<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites</a></nav></header>
+<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">ИИ-РЕДАКТОР · Поиск и проверка материалов для публикаций</div><nav class="topnav"><a href="/">Поиск</a><a href="/sites">Сайты</a></nav></header>
 <main>
-<div class="notice warn">Research only. Nothing is published automatically. Search results are leads, not verified facts. Always check the original report.</div>
+<div class="notice warn">Только исследование. Ничего не публикуется автоматически. Результаты поиска — зацепки, а не подтверждённые факты. Проверяйте первоисточник.</div>
 <section class="panel">
-<h2>Find stories</h2>
-<form method="post" action="/" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Starting search...';}">
+<h2>Поиск материалов</h2>
+<form method="post" action="/" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Выполняется поиск...';}">
 <div class="grid">
-<div><label for="category">Topic</label><select id="category" name="category">{% for c in categories %}<option value="{{c}}" {% if c==category %}selected{% endif %}>{{c}}</option>{% endfor %}</select></div>
-<div><label for="region">News region</label><select id="region" name="region">{% for r in regions %}<option value="{{r}}" {% if r==region %}selected{% endif %}>{{r}}</option>{% endfor %}</select></div>
-<div><label for="period">Time range</label><select id="period" name="period" onchange="var el=document.getElementById('custom-dates');if(el){el.style.display=this.value==='Custom range'?'grid':'none';}">{% for p in ranges %}<option value="{{p}}" {% if p==period %}selected{% endif %}>{{p}}</option>{% endfor %}</select></div>
-<div><label for="limit">Number of results</label><select id="limit" name="limit">{% for n in [5,10,15,20,25] %}<option value="{{n}}" {% if n==limit %}selected{% endif %}>{{n}}</option>{% endfor %}</select></div>
+<div><label for="category">Тема</label><select id="category" name="category">{% for c in categories %}<option value="{{c}}" {% if c==category %}selected{% endif %}>{{category_labels.get(c, c)}}</option>{% endfor %}</select></div>
+<div><label for="region">Регион</label><select id="region" name="region">{% for r in regions %}<option value="{{r}}" {% if r==region %}selected{% endif %}>{{region_labels.get(r, r)}}</option>{% endfor %}</select></div>
+<div><label for="period">Период</label><select id="period" name="period" onchange="var el=document.getElementById('custom-dates');if(el){el.style.display=this.value==='Custom range'?'grid':'none';}">{% for p in ranges %}<option value="{{p}}" {% if p==period %}selected{% endif %}>{{period_labels.get(p, p)}}</option>{% endfor %}</select></div>
+<div><label for="limit">Количество результатов</label><select id="limit" name="limit">{% for n in [5,10,15,20,25] %}<option value="{{n}}" {% if n==limit %}selected{% endif %}>{{n}}</option>{% endfor %}</select></div>
 </div>
 <div id="custom-dates" class="grid" style="margin-top:8px;display:{% if period=='Custom range' %}grid{% else %}none{% endif %}">
-<div><label for="date_from">From date (UTC)</label><input id="date_from" type="date" name="date_from" value="{{date_from}}"></div>
-<div><label for="date_to">To date (UTC)</label><input id="date_to" type="date" name="date_to" value="{{date_to}}"></div>
+<div><label for="date_from">Дата начала (UTC)</label><input id="date_from" type="date" name="date_from" value="{{date_from}}"></div>
+<div><label for="date_to">Дата окончания (UTC)</label><input id="date_to" type="date" name="date_to" value="{{date_to}}"></div>
 </div>
-<button type="submit">Search news</button>
+<button type="submit">Искать новости</button>
 </form>
-<form method="post" action="/daily" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Starting shortlist...';}"><button type="submit">Build today’s shortlist across all topics</button></form>
+<form method="post" action="/daily" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Формируется подборка...';}"><button type="submit">Собрать сегодняшнюю подборку по всем темам</button></form>
 <p class="muted">Searches curated specialist sources: RSS/Atom feeds, thematic sections and sitemaps. Google News and Bing News are disabled. Nothing is published or sent automatically.</p>
 </section>
 {% if active_job %}
@@ -384,6 +384,9 @@ def search_news_sources(category, terms, gl, hl, period, limit, date_from="", da
 def render_page(**kwargs):
     defaults = {
         "categories": list(CATEGORIES), "regions": list(REGIONS), "ranges": list(RANGES),
+        "category_labels": {"UFOs & unexplained": "НЛО и необъяснимое", "Paranormal": "Паранормальное", "Strange events & creatures": "Странные события и существа"},
+        "region_labels": {"Worldwide": "Весь мир", "United States": "США", "United Kingdom": "Великобритания", "Canada": "Канада", "Australia": "Австралия"},
+        "period_labels": {"Past 24 hours": "За последние 24 часа", "Past 7 days": "За последние 7 дней", "Past week": "За последнюю неделю", "Past 30 days": "За последние 30 дней", "Past month": "За последний месяц", "Custom range": "Выбрать период"},
         "category": "UFOs & unexplained", "region": "Worldwide",
         "period": "Past 7 days", "date_from": "", "date_to": "", "limit": 15, "searched": False,
         "stories": [], "daily_stories": None, "daily_diagnostics": None, "filtered_count": 0, "search_stats": None,
@@ -882,7 +885,7 @@ def sites_status():
 
 
 SITES_PAGE = r"""
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sites · World Gone Mad AI Editor</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f3f3;font:16px Arial;line-height:1.5}
 header{background:#18191d;border-bottom:3px solid #d52b32;padding:22px max(20px,calc((100% - 1050px)/2))}
@@ -894,9 +897,9 @@ main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:27px;font
 .new-dot.active{display:inline-block}@keyframes wgmBlink{0%,100%{opacity:1}50%{opacity:.2}}
 .alert-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}.alert-controls button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:9px 13px;cursor:pointer}.alert-controls label{display:flex;align-items:center;gap:7px;color:#ddd;font-size:14px}
 h2{font-size:21px;margin:0 0 12px}.muted{color:#aaa;font-size:14px}a{color:#ff777d}
-</style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites <span class="new-dot" id="sites-menu-badge">NEW</span></a></nav></header>
-<main><section class="panel"><h2>Source websites</h2><p class="muted">Choose a publication to view its latest posts. New articles are checked automatically about every 10 minutes while this page is open.</p>
-<div class="alert-controls"><button type="button" id="enable-alerts">Enable desktop notifications</button><label><input type="checkbox" id="sound-alert"> Play sound for new articles</label><span class="muted" id="alert-status">Alerts are off until configured.</span></div></section>
+</style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">ИИ-РЕДАКТОР · Поиск и проверка материалов для публикаций</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Sites <span class="new-dot" id="sites-menu-badge">NEW</span></a></nav></header>
+<main><section class="panel"><h2>Сайты-источники</h2><p class="muted">Выберите сайт, чтобы посмотреть последние публикации. Новые статьи проверяются автоматически примерно каждые 10 минут, пока страница открыта.</p>
+<div class="alert-controls"><button type="button" id="enable-alerts">Включить уведомления на рабочем столе</button><label><input type="checkbox" id="sound-alert"> Звуковой сигнал о новых статьях</label><span class="muted" id="alert-status">Уведомления пока не настроены.</span></div></section>
 {% for group in groups %}<section class="panel"><h2>{{group.title}}</h2><div class="site-grid">
 {% for s in group.sites %}<a class="site-card" href="/sites/{{s.id}}"><strong>{{s.name}} <span class="new-dot" data-site-badge="{{s.id}}">NEW</span></strong><small>{{s.domain}} · {{s.description}}</small></a>{% endfor %}
 </div></section>{% endfor %}</main>
@@ -908,11 +911,11 @@ function write(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 var known=read(KEY),pending=read(PENDING),notified=read(NOTIFIED);
 var sound=document.getElementById('sound-alert'),btn=document.getElementById('enable-alerts'),status=document.getElementById('alert-status');
 sound.checked=localStorage.getItem(SOUND)==='1';
-function updateBadges(){var total=0;Object.keys(pending).forEach(function(id){var n=(pending[id]||[]).length;total+=n;var el=document.querySelector('[data-site-badge="'+id+'"]');if(el)el.classList.toggle('active',n>0);});var menu=document.getElementById('sites-menu-badge');if(menu)menu.classList.toggle('active',total>0);status.textContent=total?total+' new article(s) found.':'No new articles detected.';}
+function updateBadges(){var total=0;Object.keys(pending).forEach(function(id){var n=(pending[id]||[]).length;total+=n;var el=document.querySelector('[data-site-badge="'+id+'"]');if(el)el.classList.toggle('active',n>0);});var menu=document.getElementById('sites-menu-badge');if(menu)menu.classList.toggle('active',total>0);status.textContent=total?total+' новых статей.':'Новых статей нет.';}
 function beep(){try{var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=880;gain.gain.setValueAtTime(.18,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.45);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.45);osc.onended=function(){ctx.close();};}catch(e){}}
-btn.addEventListener('click',function(){if(!('Notification' in window)){status.textContent='Desktop notifications are not supported by this browser.';return;}Notification.requestPermission().then(function(p){status.textContent=p==='granted'?'Desktop notifications enabled.': 'Notification permission was not granted.';});});
+btn.addEventListener('click',function(){if(!('Notification' in window)){status.textContent='Этот браузер не поддерживает уведомления на рабочем столе.';return;}Notification.requestPermission().then(function(p){status.textContent=p==='granted'?'Уведомления на рабочем столе включены.': 'Разрешение на уведомления не предоставлено.';});});
 sound.addEventListener('change',function(){localStorage.setItem(SOUND,sound.checked?'1':'0');if(sound.checked)beep();});
-function notify(title,count){if(localStorage.getItem(SOUND)==='1')beep();if('Notification' in window&&Notification.permission==='granted'){try{new Notification('World Gone Mad — new articles',{body:count+' new article(s): '+title,icon:'/favicon.ico'});}catch(e){}}}
+function notify(title,count){if(localStorage.getItem(SOUND)==='1')beep();if('Notification' in window&&Notification.permission==='granted'){try{new Notification('World Gone Mad — new articles',{body:count+' новых статей: '+title,icon:'/favicon.ico'});}catch(e){}}}
 function poll(){fetch('/sites/status',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('status');return r.json();}).then(function(data){
 var sources=data.sources||{},first=!localStorage.getItem(KEY),newTitles=[],newCount=0;
 Object.keys(sources).forEach(function(id){var items=sources[id]||[],links=items.map(function(x){return x.link;}).filter(Boolean);
@@ -921,15 +924,15 @@ var fresh=items.filter(function(x){return x.link&&!known[id].includes(x.link)&&!
 if(fresh.length){pending[id]=(pending[id]||[]).concat(fresh.map(function(x){return x.link;}));newCount+=fresh.length;fresh.slice(0,3).forEach(function(x){newTitles.push(x.title);});}
 });
 write(KEY,known);write(PENDING,pending);updateBadges();
-if(!first&&newCount){notify(newTitles.slice(0,2).join(' / ')||'New stories from followed sites',newCount);}
-}).catch(function(){status.textContent='Could not check sources; will retry automatically.';});}
+if(!first&&newCount){notify(newTitles.slice(0,2).join(' / ')||'Новые публикации на отслеживаемых сайтах',newCount);}
+}).catch(function(){status.textContent='Не удалось проверить сайты. Повторная попытка будет выполнена автоматически.';});}
 updateBadges();poll();setInterval(poll,600000);
 })();
 </script></body></html>
 """
 
 SITE_ARTICLES_PAGE = r"""
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{site.name}} · World Gone Mad AI Editor</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f3f3;font:16px Arial;line-height:1.5}
 header{background:#18191d;border-bottom:3px solid #d52b32;padding:22px max(20px,calc((100% - 1050px)/2))}
@@ -937,13 +940,13 @@ main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:27px;font
 .topnav{display:flex;gap:10px;margin-top:14px}.topnav a,.button{display:inline-block;padding:8px 14px;border:1px solid #454750;border-radius:6px;text-decoration:none;color:#fff}.button{background:#d52b32;border:0}.topnav a:hover,.button:hover{background:#292b31}
 .panel,.story{background:#1b1d22;border:1px solid #34363d;border-radius:9px;padding:18px;margin:16px 0}.story{border-left:4px solid #d52b32}
 h2{font-size:21px;margin:0 0 8px}h3{font-size:18px;margin:0 0 8px}.meta,.muted{color:#aaa;font-size:13px}a{color:#ff777d}.error{background:#382b20;padding:12px;border-radius:6px}
-</style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">AI EDITOR · Research, verify and prepare English-language Telegram posts</div><nav class="topnav"><a href="/">Search</a><a href="/sites">All sites</a></nav></header>
-<main><section class="panel"><h2>{{site.name}}</h2><p class="muted">{{site.description}} · <a href="{{site.home}}" target="_blank" rel="noopener">Open website</a></p>
-<p class="muted">Last refreshed: {{updated or "Not available"}}{% if cached %} · Cached list{% endif %}</p><a class="button" href="/sites/{{site.id}}?refresh=1">Refresh list now</a></section>
+</style></head><body><header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">ИИ-РЕДАКТОР · Поиск и проверка материалов для публикаций</div><nav class="topnav"><a href="/">Search</a><a href="/sites">Все сайты</a></nav></header>
+<main><section class="panel"><h2>{{site.name}}</h2><p class="muted">{{site.description}} · <a href="{{site.home}}" target="_blank" rel="noopener">Открыть сайт</a></p>
+<p class="muted">Последнее обновление: {{updated or "Нет данных"}}{% if cached %} · Список из кэша{% endif %}</p><a class="button" href="/sites/{{site.id}}?refresh=1">Обновить список</a></section>
 {% if error %}<div class="error">{{error}}</div>{% endif %}
-{% if articles %}<p class="muted">{{articles|length}} articles available · showing the 10 latest</p>{% for a in articles %}<article class="story site-article" {% if loop.index0 >= 10 %}style="display:none"{% endif %}><h3><a href="{{a.link}}" target="_blank" rel="noopener noreferrer">{{a.title}}</a></h3><div class="meta">{{a.published or "Date not provided"}}</div>{% if a.summary %}<p>{{a.summary}}</p>{% endif %}</article>{% endfor %}
-{% if articles|length > 10 %}<div style="text-align:center;margin:22px 0"><button class="button" id="load-more" type="button" onclick="showMoreArticles()">Show 10 more</button></div>{% endif %}
-{% else %}<section class="panel">No articles could be retrieved from this source right now. Use Refresh to try again or open the source website.</section>{% endif %}
+{% if articles %}<p class="muted">{{articles|length}} статей · показаны 10 последних</p>{% for a in articles %}<article class="story site-article" {% if loop.index0 >= 10 %}style="display:none"{% endif %}><h3><a href="{{a.link}}" target="_blank" rel="noopener noreferrer">{{a.title}}</a></h3><div class="meta">{{a.published or "Дата не указана"}}</div>{% if a.summary %}<p>{{a.summary}}</p>{% endif %}</article>{% endfor %}
+{% if articles|length > 10 %}<div style="text-align:center;margin:22px 0"><button class="button" id="load-more" type="button" onclick="showMoreArticles()">Показать ещё 10</button></div>{% endif %}
+{% else %}<section class="panel">Не удалось получить публикации с этого сайта. Нажмите «Обновить список» или откройте сайт-источник.</section>{% endif %}
 </main><script>
 function showMoreArticles(){var items=document.querySelectorAll('.site-article');var shown=0;for(var i=0;i<items.length;i++){if(items[i].style.display==='none'&&shown<10){items[i].style.display='block';shown++;}}if(document.querySelectorAll('.site-article[style*="display: none"]').length===0){var b=document.getElementById('load-more');if(b)b.style.display='none';}}
 (function(){try{var id={{site.id|tojson}},links={{articles|map(attribute='link')|list|tojson}},known=JSON.parse(localStorage.getItem('wgm_sites_known_v1')||'{}'),pending=JSON.parse(localStorage.getItem('wgm_sites_pending_v1')||'{}');known[id]=links;delete pending[id];localStorage.setItem('wgm_sites_known_v1',JSON.stringify(known));localStorage.setItem('wgm_sites_pending_v1',JSON.stringify(pending));}catch(e){}})();
