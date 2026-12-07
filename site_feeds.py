@@ -15,22 +15,25 @@ import requests
 from bs4 import BeautifulSoup
 
 SITE_GROUPS = [
-    {"title": "UFO / UAP sightings", "sites": [
-        {"id":"uap-globe","name":"UAP Globe","domain":"uapglobe.com","home":"https://uapglobe.com","description":"Recent UAP reports and sightings","kind":"html","url":"https://uapglobe.com/recent"},
-        {"id":"ufo-sighting-report","name":"UFO Sighting Report","domain":"ufosighting.report","home":"https://ufosighting.report/","description":"Sightings archive and new reports","kind":"rss","url":"https://ufosighting.report/feed.xml"},
-        {"id":"ufoindex","name":"UFOIndex","domain":"ufoindex.com","home":"https://www.ufoindex.com","description":"UFO sighting index and reports","kind":"html","url":"https://www.ufoindex.com"},
-        {"id":"ufo-sightings-daily","name":"UFO Sightings Daily","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"UFO reports, photos and videos","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
+    {"title": "НЛО и наблюдения UAP", "sites": [
+        {"id":"uap-globe","name":"UAP Globe","domain":"uapglobe.com","home":"https://uapglobe.com","description":"Последние сообщения о наблюдениях UAP","kind":"html","url":"https://uapglobe.com/recent"},
+        {"id":"ufo-sighting-report","name":"UFO Sighting Report","domain":"ufosighting.report","home":"https://ufosighting.report/","description":"Архив наблюдений и новые сообщения","kind":"rss","url":"https://ufosighting.report/feed.xml"},
+        {"id":"ufoindex","name":"UFOIndex","domain":"ufoindex.com","home":"https://www.ufoindex.com","description":"Каталог наблюдений НЛО","kind":"html","url":"https://www.ufoindex.com"},
+        {"id":"ufo-sightings-daily","name":"UFO Sightings Daily","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"Сообщения, фотографии и видео об НЛО","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
     ]},
-    {"title": "Paranormal and unexplained", "sites": [
-        {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Paranormal, mysteries and strange events","kind":"rss","url":"https://www.unexplained-mysteries.com/news/umnews.xml"},
-        {"id":"mysterious-universe","name":"Mysterious Universe","domain":"mysteriousuniverse.org","home":"https://mysteriousuniverse.org/","description":"Paranormal reports and unexplained phenomena","kind":"html","url":"https://mysteriousuniverse.org/"},
-        {"id":"the-anomalist","name":"The Anomalist","domain":"anomalist.com","home":"https://www.anomalist.com/","description":"Daily anomalous and unexplained news","kind":"html","url":"https://www.anomalist.com/"},
-        {"id":"paranormal-news","name":"Paranormal Daily","domain":"paranormal.greenrobot.com","home":"https://paranormal.greenrobot.com/","description":"Ghost, haunting, cryptid and folklore headlines","kind":"rss","url":"https://paranormal.greenrobot.com/news/rss"},
+    {"title": "Паранормальное и необъяснимое", "sites": [
+        {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Паранормальные явления, тайны и странные события","kind":"rss","url":"https://www.unexplained-mysteries.com/news/umnews.xml"},
+        {"id":"mysterious-universe","name":"Mysterious Universe","domain":"mysteriousuniverse.org","home":"https://mysteriousuniverse.org/","description":"Паранормальные явления и необъяснимые феномены","kind":"html","url":"https://mysteriousuniverse.org/"},
+        {"id":"the-anomalist","name":"The Anomalist","domain":"anomalist.com","home":"https://www.anomalist.com/","description":"Новости об аномалиях и необъяснимых явлениях","kind":"html","url":"https://www.anomalist.com/"},
+        {"id":"paranormal-news","name":"Paranormal Daily","domain":"paranormal.greenrobot.com","home":"https://paranormal.greenrobot.com/","description":"Привидения, загадочные существа и фольклор","kind":"rss","url":"https://paranormal.greenrobot.com/news/rss"},
     ]},
-    {"title": "Strange news, curiosities and videos", "sites": [
-        {"id":"oddity-central","name":"Oddity Central","domain":"odditycentral.com","home":"https://www.odditycentral.com/","description":"Unusual people, events and curiosities","kind":"html","url":"https://www.odditycentral.com/"},
-        {"id":"upi-odd-news","name":"UPI Odd News","domain":"upi.com","home":"https://www.upi.com/Odd_News/","description":"Unusual and curious news from around the world","kind":"rss","url":"https://rss.upi.com/news/odd_news.rss"},
-        {"id":"laughing-squid","name":"Laughing Squid","domain":"laughingsquid.com","home":"https://laughingsquid.com/","description":"Unusual art, culture, science and videos","kind":"rss","url":"https://laughingsquid.com/feed/"},
+    {"title": "ИНТЕРЕСНО", "sites": [
+        {"id":"science-focus","name":"Science Focus","domain":"science.focus.ua","home":"https://science.focus.ua/ru","description":"Наука и технологии","kind":"html","url":"https://science.focus.ua/ru"},
+        {"id":"tsn-science","name":"ТСН — Наука и IT","domain":"tsn.ua","home":"https://tsn.ua/ru/nauka_it","description":"Наука, технологии и IT","kind":"html","url":"https://tsn.ua/ru/nauka_it"},
+        {"id":"rambler-tech","name":"Рамблер — Технологии","domain":"news.rambler.ru","home":"https://news.rambler.ru/tech/","description":"Технологии и научные новости","kind":"html","url":"https://news.rambler.ru/tech/"},
+        {"id":"new-science","name":"New-Science.ru","domain":"new-science.ru","home":"https://new-science.ru/","description":"Научные открытия и исследования","kind":"html","url":"https://new-science.ru/"},
+        {"id":"120-sutochno","name":"120.su","domain":"120.su","home":"https://120.su/","description":"Необычные события и интересные факты","kind":"html","url":"https://120.su/"},
+        {"id":"tsn-curiosities","name":"ТСН — Цікавинки","domain":"tsn.ua","home":"https://tsn.ua/ru/tsikavinki","description":"Необычные истории и любопытные события","kind":"html","url":"https://tsn.ua/ru/tsikavinki"},
     ]},
 ]
 _SITE_LOOKUP = {s["id"]: s for g in SITE_GROUPS for s in g["sites"]}
