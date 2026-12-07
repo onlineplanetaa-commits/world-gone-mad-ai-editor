@@ -72,7 +72,14 @@ def _fetch(site):
         for a in soup.find_all("a", href=True):
             link = urljoin(site["home"], a.get("href", "").strip())
             host = urlparse(link).netloc.lower()
-            if host not in ("news.store.rambler.ru", "news.rambler.ru"):
+            # Rambler's story URLs are hosted on sci.rambler.ru; image assets
+            # may point to news.store.rambler.ru, so accept only actual article URLs.
+            if host not in ("sci.rambler.ru", "news.store.rambler.ru", "news.rambler.ru"):
+                continue
+            path = urlparse(link).path
+            if host == "sci.rambler.ru" and not re.search(r"/[a-z0-9_-]+/\d{5,}-[^/?#]+/?$", path, re.I):
+                continue
+            if host != "sci.rambler.ru" and not re.search(r"/\d{5,}-[^/?#]+/?$", path, re.I):
                 continue
             title = _clean(a.get_text(" ", strip=True), 300)
             if not title or len(title) < 12 or link in seen_links:
@@ -87,7 +94,7 @@ def _fetch(site):
             published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
             if not published:
                 text = _clean(card.get_text(" ", strip=True), 1200)
-                date_match = re.search(r"(?:сегодня|вчера|\\d{1,2}\\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)|\\d+\\s+час(?:а|ов)?\\s+назад)", text, re.I)
+                date_match = re.search(r"(?:сегодня|вчера|\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)|\d+\s+час(?:а|ов)?\s+назад)", text, re.I)
                 published = date_match.group(0) if date_match else ""
             summary_node = card.find("p")
             summary = _clean(summary_node.get_text(" ", strip=True), 420) if summary_node else ""
