@@ -30,7 +30,7 @@ SITE_GROUPS = [
     {"title": "ИНТЕРЕСНО", "sites": [
         {"id":"science-focus","name":"Science Focus","domain":"science.focus.ua","home":"https://science.focus.ua/ru","description":"Наука и технологии","kind":"html","url":"https://science.focus.ua/ru"},
         {"id":"tsn-science","name":"ТСН — Наука и IT","domain":"tsn.ua","home":"https://tsn.ua/ru/nauka_it","description":"Наука, технологии и IT","kind":"html","url":"https://tsn.ua/ru/nauka_it"},
-        {"id":"rambler-tech","name":"Рамблер — Технологии","domain":"news.rambler.ru","home":"https://news.rambler.ru/tech/","description":"Технологии и научные новости","kind":"html","url":"https://news.rambler.ru/tech/"},
+        {"id":"rambler-tech","name":"Рамблер — Технологии","domain":"sci.rambler.ru","home":"https://sci.rambler.ru/","description":"Технологии и научные новости","kind":"html","url":"https://sci.rambler.ru/"},
         {"id":"new-science","name":"New-Science.ru","domain":"new-science.ru","home":"https://new-science.ru/","description":"Научные открытия и исследования","kind":"html","url":"https://new-science.ru/"},
         {"id":"120-sutochno","name":"120.su","domain":"120.su","home":"https://120.su/","description":"Необычные события и интересные факты","kind":"html","url":"https://120.su/"},
         {"id":"tsn-curiosities","name":"ТСН — Цікавинки","domain":"tsn.ua","home":"https://tsn.ua/ru/tsikavinki","description":"Необычные истории и любопытные события","kind":"html","url":"https://tsn.ua/ru/tsikavinki"},
@@ -66,6 +66,36 @@ def _fetch(site):
             items.append({"title":title,"link":link,"published":stamp,"summary":summary})
         return items
     soup = BeautifulSoup(content, "html.parser")
+    # Rambler technology section uses sci.rambler.ru; story cards link to news.store.rambler.ru.
+    if site["id"] == "rambler-tech":
+        items, seen_links = [], set()
+        for a in soup.find_all("a", href=True):
+            link = urljoin(site["home"], a.get("href", "").strip())
+            host = urlparse(link).netloc.lower()
+            if host not in ("news.store.rambler.ru", "news.rambler.ru"):
+                continue
+            title = _clean(a.get_text(" ", strip=True), 300)
+            if not title or len(title) < 12 or link in seen_links:
+                continue
+            card = a
+            for parent in a.parents:
+                if getattr(parent, "name", None) in ("article", "li", "div", "section"):
+                    card = parent
+                    if parent.find("time") or parent.find("p"):
+                        break
+            time_node = card.find("time")
+            published = (time_node.get("datetime") or time_node.get_text(" ", strip=True)) if time_node else ""
+            if not published:
+                text = _clean(card.get_text(" ", strip=True), 1200)
+                date_match = re.search(r"(?:сегодня|вчера|\\d{1,2}\\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)|\\d+\\s+час(?:а|ов)?\\s+назад)", text, re.I)
+                published = date_match.group(0) if date_match else ""
+            summary_node = card.find("p")
+            summary = _clean(summary_node.get_text(" ", strip=True), 420) if summary_node else ""
+            seen_links.add(link)
+            items.append({"title": title, "link": link, "published": published, "summary": summary})
+            if len(items) >= 40:
+                break
+        return items
     # Publisher-specific HTML layouts.
     if site["id"] == "oddity-central":
         items, seen_links = [], set()
