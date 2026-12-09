@@ -72,6 +72,19 @@ class FragmentAndNormalizationTests(unittest.TestCase):
         self.assertTrue(uc._is_usable_candidate_url(target))
 
 
+class GoogleNewsHtmlParsingTests(unittest.TestCase):
+    def test_extracts_publisher_urls_from_news_tab_html(self):
+        sample = (
+            '<div class="SoaBEf"><a href="https://ua-stena.info/mysterious-cube/">'
+            '<div>Mysterious Cube the Size of the Moon Spotted in NASA Image of the Sun</div>'
+            '</a><div>World Gone Mad article details and publisher summary.</div></div>'
+        )
+        hits = uc._parse_google_news_html_results(sample)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["link"], "https://ua-stena.info/mysterious-cube/")
+        self.assertIn("Mysterious Cube", hits[0]["title"])
+
+
 class HeadlineSearchTests(unittest.TestCase):
     def test_extracts_pasted_headline_for_google_news_search(self):
         article = (
