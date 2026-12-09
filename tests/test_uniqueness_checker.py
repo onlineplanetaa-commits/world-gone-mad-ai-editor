@@ -67,9 +67,40 @@ class FragmentAndNormalizationTests(unittest.TestCase):
         yahoo = "https://r.search.yahoo.com/_ylt=123/RU=" + quote_plus(target) + "/RK=2"
         self.assertEqual(uc.unwrap_search_url(yahoo), target)
 
-        self.assertFalse(uc._is_usable_candidate_url("https://ua-stena.info/ufo-article"))
+        self.assertTrue(uc._is_usable_candidate_url("https://ua-stena.info/ufo-article"))
         self.assertFalse(uc._is_usable_candidate_url("https://www.youtube.com/watch?v=abc"))
         self.assertTrue(uc._is_usable_candidate_url(target))
+
+
+class GoogleNewsHtmlParsingTests(unittest.TestCase):
+    def test_extracts_publisher_urls_from_news_tab_html(self):
+        sample = (
+            '<div class="SoaBEf"><a href="https://ua-stena.info/mysterious-cube/">'
+            '<div>Mysterious Cube the Size of the Moon Spotted in NASA Image of the Sun</div>'
+            '</a><div>World Gone Mad article details and publisher summary.</div></div>'
+        )
+        hits = uc._parse_google_news_html_results(sample)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["link"], "https://ua-stena.info/mysterious-cube/")
+        self.assertIn("Mysterious Cube", hits[0]["title"])
+
+
+class HeadlineSearchTests(unittest.TestCase):
+    def test_extracts_pasted_headline_for_google_news_search(self):
+        article = (
+            "Mysterious Cube the Size of the Moon Spotted in NASA Image of the Sun\n\n"
+            "Researchers examining a solar image noticed an unusual dark shape."
+        )
+        self.assertEqual(
+            uc._extract_headline_search_phrase(article),
+            "Mysterious Cube the Size of the Moon Spotted in NASA Image of the Sun",
+        )
+
+    def test_ignores_short_non_headline_first_line(self):
+        self.assertEqual(
+            uc._extract_headline_search_phrase("NASA\n\nA longer article body follows here."),
+            "",
+        )
 
 
 class SimilarityAndHonestScoringTests(unittest.TestCase):
@@ -158,6 +189,8 @@ class SimilarityAndHonestScoringTests(unittest.TestCase):
                 return source_a_text, ""
             if url == source_b_url:
                 return source_b_text, ""
+            if url == excluded_url:
+                return source_a_text, ""
             if url == blocked_url:
                 return "Just a moment... Enable JavaScript and cookies to continue", ""
             return "", "Not found"
@@ -170,13 +203,13 @@ class SimilarityAndHonestScoringTests(unittest.TestCase):
             uc._http_get = orig_get
 
         # Both source A and source B matched -> union covers nearly 100% -> uniqueness near 0%
-        self.assertEqual(result["checked_sources"], 2)
+        self.assertEqual(result["checked_sources"], 3)
         self.assertEqual(result["failed_sources"], 1)
-        self.assertEqual(len(result["matches"]), 2)
+        self.assertEqual(len(result["matches"]), 3)
         self.assertIsNotNone(result["uniqueness"])
         self.assertLessEqual(result["uniqueness"], 10)
-        # ua-stena.info must never appear
-        self.assertFalse(any("ua-stena.info" in m["link"] for m in result["matches"]))
+        # The uniqueness checker must include the user's own domain; aggregation exclusions do not apply here.
+        self.assertTrue(any("ua-stena.info" in m["link"] for m in result["matches"]))
         # Matched fragments must come from downloaded page texts
         excerpts = " ".join(m["excerpt"] for m in result["matches"])
         self.assertIn("Phoenix", excerpts)

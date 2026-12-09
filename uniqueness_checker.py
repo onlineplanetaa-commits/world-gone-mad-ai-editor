@@ -295,8 +295,8 @@ def unwrap_search_url(url: str) -> str:
 def _is_usable_candidate_url(url: str) -> bool:
     if not url or not url.startswith(("http://", "https://")):
         return False
-    if is_user_excluded_site(url):
-        return False
+    # Research exclusions belong to the news-aggregation pipeline, not plagiarism
+    # checking: a publisher's own previously published page must remain discoverable.
     parsed = urlparse(url)
     host = normalize_domain(parsed.hostname or "")
     if not host:
@@ -682,6 +682,48 @@ def _resolve_google_news_via_batchexecute(gnews_url: str) -> tuple[str, str]:
         return "", type(exc).__name__
 
 
+def _parse_google_news_html_results(html_text: str) -> list[dict[str, str]]:
+    """Extract publisher article links from Google Search's News tab HTML."""
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+    if _BeautifulSoup is None:
+        return items
+    soup = _BeautifulSoup(html_text, "html.parser")
+    if soup is None or not hasattr(soup, "select"):
+        return items
+    for anchor in soup.select("a[href]"):
+        raw_href = str(anchor.get("href") or "")
+        if raw_href.startswith("/url?"):
+            raw_href = "https://www.google.com" + raw_href
+        href = unwrap_search_url(raw_href)
+        title = clean_inline_text(anchor.get_text(" ", strip=True), 300)
+        if len(title) < 12 or not _is_usable_candidate_url(href):
+            continue
+        canon = _canonical_url(href)
+        if not canon or canon in seen:
+            continue
+        if re.fullmatch(r"(?:https?://)?[\w.-]+(?:/.*)?", title, re.I):
+            continue
+        seen.add(canon)
+        snippet = ""
+        parent = anchor.parent
+        for _ in range(4):
+            if parent is None:
+                break
+            candidate = clean_inline_text(parent.get_text(" ", strip=True), 700)
+            if len(candidate) > len(title) + 25:
+                snippet = candidate
+                break
+            parent = getattr(parent, "parent", None)
+        items.append({
+            "title": title,
+            "link": href,
+            "domain": normalize_domain(urlparse(href).hostname or ""),
+            "excerpt": snippet[:360],
+        })
+    return items
+
+
 def _parse_bing_html_results(html_text: str) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -863,6 +905,17 @@ def _select_candidates_for_fetch(
             selected_links.add(cand["link"])
 
     return selected
+
+
+def _extract_headline_search_phrase(article_text: str) -> str:
+    """Use a likely pasted headline as a dedicated search signal, separate from body fragments."""
+    for raw_line in str(article_text or "").splitlines():
+        line = clean_inline_text(raw_line, limit=220)
+        line = re.sub(r"^\s*(?:#{1,6}\s*|title\s*:\s*|headline\s*:\s*)", "", line, flags=re.I)
+        words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'’-]*", line)
+        if len(words) >= 5 and _sentence_distinctiveness(line) >= 3:
+            return " ".join(words[:16])
+    return ""
 
 
 def run_uniqueness_check(
@@ -1079,6 +1132,72 @@ def run_uniqueness_check(
         picked_indices = _select_indices(len(specs), min(6, len(specs)))
         raw_leads: list[tuple[int, dict[str, str]]] = []
         seen_headlines: set[str] = set()
+
+        # Google News RSS body-fragment searches often miss a story that is indexed
+        # under its headline. Search the pasted headline independently first.
+        headline_phrase = _extract_headline_search_phrase(article_text)
+        if headline_phrase:
+            for headline_query in (f'"{headline_phrase}"', headline_phrase):
+                if time.monotonic() > hard_deadline - 25:
+                    break
+                t_head = time.monotonic()
+                try:
+                    headline_url = (
+                        "https://news.google.com/rss/search?hl=en&gl=US&ceid=US:en&q="
+                        + quote_plus(headline_query)
+                    )
+                    h_status, _, h_raw = _http_get(
+                        headline_url, headers=rss_headers, timeout=(4.5, 7.5)
+                    )
+                    _record_probe(
+                        name, h_status,
+                        int((time.monotonic() - t_head) * 1000),
+                        f"HTTP {h_status}" if h_status >= 400 else "",
+                    )
+                    if h_status < 400:
+                        for entry in _parse_rss_items(h_raw, strip_bing_click=False)[:6]:
+                            key = entry["title"].lower()
+                            if key not in seen_headlines:
+                                seen_headlines.add(key)
+                                raw_leads.append((0, entry))
+                except Exception as exc:
+                    _record_probe(
+                        name, None, int((time.monotonic() - t_head) * 1000),
+                        type(exc).__name__,
+                    )
+
+        # Google's News tab is a separate retrieval path from RSS. Try it for
+        # the pasted headline so stories indexed in Search are not missed by RSS.
+        if headline_phrase and time.monotonic() < hard_deadline - 25:
+            t_html = time.monotonic()
+            try:
+                html_url = (
+                    "https://www.google.com/search?tbm=nws&hl=en&gl=US&q="
+                    + quote_plus(f'"{headline_phrase}"')
+                )
+                html_status, html_body, _ = _http_get(
+                    html_url, headers=browser_headers, timeout=(4.5, 8.0)
+                )
+                html_block = _detect_block_reason(html_status, html_body)
+                html_hits = (
+                    _parse_google_news_html_results(html_body)
+                    if html_status < 400 and not html_block else []
+                )
+                _record_probe(
+                    name, html_status,
+                    int((time.monotonic() - t_html) * 1000),
+                    html_block or (
+                        f"Google News Search HTML: {len(html_hits)} URL"
+                        if html_status < 400 else f"HTTP {html_status}"
+                    ),
+                )
+                for item in html_hits[:8]:
+                    _add_candidate(item, name, 0)
+            except Exception as exc:
+                _record_probe(
+                    name, None, int((time.monotonic() - t_html) * 1000),
+                    type(exc).__name__,
+                )
 
         def query_one(idx: int) -> tuple[int, list[dict[str, str]]]:
             if time.monotonic() > hard_deadline - 25:
