@@ -692,7 +692,10 @@ def _parse_google_news_html_results(html_text: str) -> list[dict[str, str]]:
     if soup is None or not hasattr(soup, "select"):
         return items
     for anchor in soup.select("a[href]"):
-        href = unwrap_search_url(str(anchor.get("href") or ""))
+        raw_href = str(anchor.get("href") or "")
+        if raw_href.startswith("/url?"):
+            raw_href = "https://www.google.com" + raw_href
+        href = unwrap_search_url(raw_href)
         title = clean_inline_text(anchor.get_text(" ", strip=True), 300)
         if len(title) < 12 or not _is_usable_candidate_url(href):
             continue
