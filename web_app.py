@@ -1021,15 +1021,20 @@ def check_text_uniqueness(article_text):
                 continue
 
     checked_items.sort(key=lambda item:item["similarity"], reverse=True)
-    matches = [item for item in checked_items if item["similarity"] >= 3][:15]
-    measured = [item["similarity"] for item in checked_items if item["page_checked"]]
+    # Only full article pages count as checked sources or as similarity evidence.
+    full_pages = [item for item in checked_items if item["page_checked"]]
+    matches = [item for item in full_pages if item["similarity"] >= 3][:15]
+    measured = [item["similarity"] for item in full_pages]
     if measured:
         uniqueness = max(0, min(100, 100-max(measured)))
-        note = "Оценка рассчитана по максимальному сходству с загруженными текстами найденных страниц. Поисковая выдача и доступность сайтов ограничены; это не официальный антиплагиат."
+        note = "Оценка рассчитана по максимальному сходству с полностью загруженными текстами найденных страниц. Поисковые фрагменты не влияют на процент. Это ориентировочная проверка, а не официальный антиплагиат."
     else:
         uniqueness = None
-        note = "Не удалось получить тексты найденных страниц для расчёта процента. Список найденных страниц может быть неполным."
-    return {"uniqueness":uniqueness,"checked_sources":len(checked_items),"matches":matches,"queries":len(fragments),"note":note}
+        if checked_items:
+            note = "Поиск нашёл страницы, но не удалось загрузить их полный текст. Процент не рассчитан; поисковые фрагменты не считаются проверкой."
+        else:
+            note = "Поисковая система не вернула доступных результатов. Процент не рассчитан; попробуйте позже."
+    return {"uniqueness":uniqueness,"checked_sources":len(full_pages),"matches":matches,"queries":len(fragments),"note":note}
 
 
 @app.get("/uniqueness")
