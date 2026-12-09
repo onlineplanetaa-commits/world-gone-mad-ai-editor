@@ -928,25 +928,69 @@ def check_text_uniqueness(article_text):
     fragments = _uniqueness_fragments(article_text)
     def search_fragment(fragment):
         query = '"' + fragment.replace('"', ' ') + '"'
-        url = "https://www.bing.com/search?format=rss&q=" + quote_plus(query)
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        records, seen_links = [], set()
+
+        # Try DuckDuckGo's public HTML results first; Bing RSS is an unreliable endpoint.
+        search_urls = [
+            "https://html.duckduckgo.com/html/?q=" + quote_plus(query),
+            "https://www.bing.com/search?q=" + quote_plus(query),
+        ]
+        for search_url in search_urls:
+            try:
+                response = requests.get(search_url, headers=headers, timeout=(5, 9))
+                response.raise_for_status()
+                soup = BeautifulSoup(response.text, "html.parser")
+                if "duckduckgo.com" in urlparse(search_url).netloc:
+                    for node in soup.select(".result"):
+                        anchor = node.select_one(".result__a")
+                        snippet_node = node.select_one(".result__snippet")
+                        if not anchor:
+                            continue
+                        link = str(anchor.get("href") or "").strip()
+                        title = _clean(anchor.get_text(" ", strip=True), 300)
+                        summary = _clean(snippet_node.get_text(" ", strip=True) if snippet_node else "", 700)
+                        if "uddg=" in link:
+                            from urllib.parse import parse_qs
+                            link = parse_qs(urlparse(link).query).get("uddg", [link])[0]
+                        host = (urlparse(link).hostname or "").lower()
+                        if link.startswith(("http://", "https://")) and host and not is_user_excluded_site(link) and host not in seen_links and title:
+                            seen_links.add(host)
+                            records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
+                else:
+                    for node in soup.select("li.b_algo"):
+                        anchor = node.select_one("h2 a")
+                        snippet_node = node.select_one("p")
+                        if not anchor:
+                            continue
+                        link = str(anchor.get("href") or "").strip()
+                        title = _clean(anchor.get_text(" ", strip=True), 300)
+                        summary = _clean(snippet_node.get_text(" ", strip=True) if snippet_node else "", 700)
+                        host = (urlparse(link).hostname or "").lower()
+                        if link.startswith(("http://", "https://")) and host and not is_user_excluded_site(link) and host not in seen_links and title:
+                            seen_links.add(host)
+                            records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
+                if records:
+                    return records[:5]
+            except Exception:
+                continue
+
+        # Last fallback: Bing RSS, retained for environments where HTML search is blocked.
         try:
-            response = requests.get(url, headers={"User-Agent":"Mozilla/5.0 (compatible; WorldGoneMadUniqueness/1.0)", "Accept":"application/rss+xml,application/xml,text/xml"}, timeout=(4, 7))
+            rss_url = "https://www.bing.com/search?format=rss&q=" + quote_plus(query)
+            response = requests.get(rss_url, headers=headers, timeout=(5, 9))
             response.raise_for_status()
             parsed = feedparser.parse(response.content)
-            records = []
-            for entry in (parsed.entries or [])[:4]:
+            for entry in (parsed.entries or [])[:5]:
                 link = str(entry.get("link") or "").strip()
                 title = _clean(entry.get("title") or "", 300)
                 summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
-                if not link.startswith(("http://","https://")) or not title:
-                    continue
                 host = (urlparse(link).hostname or "").lower()
-                if not host or host.endswith("bing.com") or host.endswith("microsoft.com"):
-                    continue
-                records.append({"title":title,"link":link,"domain":host,"excerpt":summary[:360]})
-            return records
+                if link.startswith(("http://", "https://")) and host and title and not is_user_excluded_site(link):
+                    records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
         except Exception:
-            return []
+            pass
+        return records[:5]
 
     candidates, seen = [], set()
     # Run the independent phrase searches concurrently to avoid long sequential waits.
