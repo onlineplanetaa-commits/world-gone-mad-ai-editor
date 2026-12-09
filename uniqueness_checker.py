@@ -682,6 +682,45 @@ def _resolve_google_news_via_batchexecute(gnews_url: str) -> tuple[str, str]:
         return "", type(exc).__name__
 
 
+def _parse_google_news_html_results(html_text: str) -> list[dict[str, str]]:
+    """Extract publisher article links from Google Search's News tab HTML."""
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+    if _BeautifulSoup is None:
+        return items
+    soup = _BeautifulSoup(html_text, "html.parser")
+    if soup is None or not hasattr(soup, "select"):
+        return items
+    for anchor in soup.select("a[href]"):
+        href = unwrap_search_url(str(anchor.get("href") or ""))
+        title = clean_inline_text(anchor.get_text(" ", strip=True), 300)
+        if len(title) < 12 or not _is_usable_candidate_url(href):
+            continue
+        canon = _canonical_url(href)
+        if not canon or canon in seen:
+            continue
+        if re.fullmatch(r"(?:https?://)?[\w.-]+(?:/.*)?", title, re.I):
+            continue
+        seen.add(canon)
+        snippet = ""
+        parent = anchor.parent
+        for _ in range(4):
+            if parent is None:
+                break
+            candidate = clean_inline_text(parent.get_text(" ", strip=True), 700)
+            if len(candidate) > len(title) + 25:
+                snippet = candidate
+                break
+            parent = getattr(parent, "parent", None)
+        items.append({
+            "title": title,
+            "link": href,
+            "domain": normalize_domain(urlparse(href).hostname or ""),
+            "excerpt": snippet[:360],
+        })
+    return items
+
+
 def _parse_bing_html_results(html_text: str) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -1123,6 +1162,39 @@ def run_uniqueness_check(
                         name, None, int((time.monotonic() - t_head) * 1000),
                         type(exc).__name__,
                     )
+
+        # Google's News tab is a separate retrieval path from RSS. Try it for
+        # the pasted headline so stories indexed in Search are not missed by RSS.
+        if headline_phrase and time.monotonic() < hard_deadline - 25:
+            t_html = time.monotonic()
+            try:
+                html_url = (
+                    "https://www.google.com/search?tbm=nws&hl=en&gl=US&q="
+                    + quote_plus(f'"{headline_phrase}"')
+                )
+                html_status, html_body, _ = _http_get(
+                    html_url, headers=browser_headers, timeout=(4.5, 8.0)
+                )
+                html_block = _detect_block_reason(html_status, html_body)
+                html_hits = (
+                    _parse_google_news_html_results(html_body)
+                    if html_status < 400 and not html_block else []
+                )
+                _record_probe(
+                    name, html_status,
+                    int((time.monotonic() - t_html) * 1000),
+                    html_block or (
+                        f"Google News Search HTML: {len(html_hits)} URL"
+                        if html_status < 400 else f"HTTP {html_status}"
+                    ),
+                )
+                for item in html_hits[:8]:
+                    _add_candidate(item, name, 0)
+            except Exception as exc:
+                _record_probe(
+                    name, None, int((time.monotonic() - t_html) * 1000),
+                    type(exc).__name__,
+                )
 
         def query_one(idx: int) -> tuple[int, list[dict[str, str]]]:
             if time.monotonic() > hard_deadline - 25:
