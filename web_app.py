@@ -877,8 +877,7 @@ button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:12px 18p
 {% if error %}<div class="notice">{{error}}</div>{% endif %}
 {% if result %}
 <section class="panel"><h2>Результат проверки</h2>
-<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong>
-<div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>
+{% if result.uniqueness is not none %}<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong><div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>{% else %}<div class="score">—</div><strong>Процент не удалось рассчитать</strong>{% endif %}
 <div class="stats"><div><strong>{{result.checked_sources}}</strong><br><span class="muted">Страниц проверено</span></div><div><strong>{{result.matches|length}}</strong><br><span class="muted">Похожих страниц</span></div><div><strong>{{result.queries}}</strong><br><span class="muted">Поисковых фрагментов</span></div></div>
 <p class="muted">{{result.note}}</p>
 {% if result.matches %}<h3>Найденные похожие страницы</h3>
@@ -927,16 +926,15 @@ def _text_similarity(left, right):
 
 def check_text_uniqueness(article_text):
     fragments = _uniqueness_fragments(article_text)
-    found, seen = [], set()
-    checked = 0
-    for fragment in fragments:
+    def search_fragment(fragment):
         query = '"' + fragment.replace('"', ' ') + '"'
         url = "https://www.bing.com/search?format=rss&q=" + quote_plus(query)
         try:
-            response = requests.get(url, headers={"User-Agent":"Mozilla/5.0 (compatible; WorldGoneMadUniqueness/1.0)", "Accept":"application/rss+xml,application/xml,text/xml"}, timeout=(4, 8))
+            response = requests.get(url, headers={"User-Agent":"Mozilla/5.0 (compatible; WorldGoneMadUniqueness/1.0)", "Accept":"application/rss+xml,application/xml,text/xml"}, timeout=(4, 7))
             response.raise_for_status()
             parsed = feedparser.parse(response.content)
-            for entry in (parsed.entries or [])[:8]:
+            records = []
+            for entry in (parsed.entries or [])[:4]:
                 link = str(entry.get("link") or "").strip()
                 title = _clean(entry.get("title") or "", 300)
                 summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
@@ -945,29 +943,49 @@ def check_text_uniqueness(article_text):
                 host = (urlparse(link).hostname or "").lower()
                 if not host or host.endswith("bing.com") or host.endswith("microsoft.com"):
                     continue
-                key = link.split("#",1)[0].rstrip("/")
-                if key in seen:
-                    continue
-                seen.add(key)
-                checked += 1
-                page_text, _ = fetch_article_text(link)
-                compare_text = page_text or summary
-                similarity = _text_similarity(article_text, compare_text)
-                # A result is relevant only when the exact phrase query returned it;
-                # show it even if the page blocks crawling, with a lower-confidence score.
-                found.append({"title":title,"link":link,"domain":host,"excerpt":summary[:360],"similarity":similarity})
+                records.append({"title":title,"link":link,"domain":host,"excerpt":summary[:360]})
+            return records
         except Exception:
-            continue
-    found.sort(key=lambda item:item["similarity"], reverse=True)
-    matches = [item for item in found if item["similarity"] >= 8][:15]
-    # A deliberately conservative estimate: only measured overlap contributes.
-    highest = max([item["similarity"] for item in matches] or [0])
-    uniqueness = max(0, min(100, 100-highest))
-    note = ("Оценка основана на максимальном сходстве с доступными найденными страницами; поисковик может не показать часть интернета."
-            if checked else "Поисковая выдача не вернула доступных результатов. Процент 100% в этом случае не присваивается.")
-    if not checked:
-        uniqueness = 0
-    return {"uniqueness":uniqueness,"checked_sources":checked,"matches":matches,"queries":len(fragments),"note":note}
+            return []
+
+    candidates, seen = [], set()
+    # Run the independent phrase searches concurrently to avoid long sequential waits.
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [executor.submit(search_fragment, fragment) for fragment in fragments]
+        for future in as_completed(futures):
+            for item in future.result():
+                key = item["link"].split("#",1)[0].rstrip("/")
+                if key not in seen:
+                    seen.add(key)
+                    candidates.append(item)
+
+    def compare_page(item):
+        page_text, _ = fetch_article_text(item["link"])
+        compare_text = page_text or item["excerpt"]
+        item["similarity"] = _text_similarity(article_text, compare_text)
+        item["page_checked"] = bool(page_text)
+        return item
+
+    checked_items = []
+    # Limit page retrieval to keep the free checker responsive and respectful.
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        futures = [executor.submit(compare_page, item) for item in candidates[:18]]
+        for future in as_completed(futures):
+            try:
+                checked_items.append(future.result())
+            except Exception:
+                continue
+
+    checked_items.sort(key=lambda item:item["similarity"], reverse=True)
+    matches = [item for item in checked_items if item["similarity"] >= 3][:15]
+    measured = [item["similarity"] for item in checked_items if item["page_checked"]]
+    if measured:
+        uniqueness = max(0, min(100, 100-max(measured)))
+        note = "Оценка рассчитана по максимальному сходству с загруженными текстами найденных страниц. Поисковая выдача и доступность сайтов ограничены; это не официальный антиплагиат."
+    else:
+        uniqueness = None
+        note = "Не удалось получить тексты найденных страниц для расчёта процента. Список найденных страниц может быть неполным."
+    return {"uniqueness":uniqueness,"checked_sources":len(checked_items),"matches":matches,"queries":len(fragments),"note":note}
 
 
 @app.get("/uniqueness")
