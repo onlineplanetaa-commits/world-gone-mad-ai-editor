@@ -994,7 +994,7 @@ footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:
 {% if error %}<div class="notice">{{error}}</div>{% endif %}
 {% if result %}
 <section class="panel"><h2>Результат проверки</h2>
-{% if result.uniqueness is not none %}<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong>{% if result.combined_overlap is not none %} <span class="muted">(совокупное подтверждённое совпадение: {{result.combined_overlap}}%)</span>{% endif %}<div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>{% else %}<div class="score">—</div><strong>Процент не удалось рассчитать</strong>{% endif %}
+{% if result.uniqueness is not none %}<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность среди реально проверенных страниц</strong>{% if result.combined_overlap is not none %} <span class="muted">(совокупное подтверждённое совпадение: {{result.combined_overlap}}%)</span>{% endif %}<div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>{% else %}<div class="score">—</div><strong>Процент не удалось рассчитать</strong>{% endif %}
 <div class="stats-grid">
   <div class="stat-group">
     <div class="stat-group-title">Этап 1 · Поиск кандидатов</div>
@@ -1014,6 +1014,9 @@ footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:
   </div>
 </div>
 <p class="muted">{{result.note}}</p>
+{% if result.sources_blocked|default(0) > 0 or result.sources_working|default(0) < result.sources_total|default(6) %}
+<div class="notice">Ограниченное покрытие поиска: часть поисковых каналов заблокирована или не вернула результаты. Процент выше отражает только реально загруженные страницы и не является оценкой по всему интернету.</div>
+{% endif %}
 {% if result.matches %}<h3>Найденные похожие страницы ({{result.matches|length}})</h3>
 {% for m in result.matches %}<div class="match"><div class="tag">Сходство текста: {{m.similarity}}% · совпало 5-словных шинглов: {{m.matched_shingles_count|default(0)}}</div><strong>{{m.title}}</strong><p class="muted">{{m.domain}}{% if m.providers %} · найдено через: {{m.providers|join(', ')}}{% endif %}</p>{% if m.excerpt %}<div class="excerpt"><span class="muted">Совпадающий фрагмент:</span><br>{{m.excerpt}}</div>{% endif %}<a href="{{m.link}}" target="_blank" rel="noopener noreferrer">Открыть источник ({{m.link|truncate(70, True)}})</a></div>{% endfor %}
 {% elif result.checked_sources > 0 %}<div class="notice">По {{result.checked_sources}} реально проверенным страницам значимых текстовых совпадений не обнаружено. Это не гарантирует абсолютную уникальность во всех закрытых базах.</div>{% endif %}
