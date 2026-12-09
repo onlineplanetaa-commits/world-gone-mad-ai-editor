@@ -189,6 +189,8 @@ class SimilarityAndHonestScoringTests(unittest.TestCase):
                 return source_a_text, ""
             if url == source_b_url:
                 return source_b_text, ""
+            if url == excluded_url:
+                return source_a_text, ""
             if url == blocked_url:
                 return "Just a moment... Enable JavaScript and cookies to continue", ""
             return "", "Not found"
@@ -201,13 +203,13 @@ class SimilarityAndHonestScoringTests(unittest.TestCase):
             uc._http_get = orig_get
 
         # Both source A and source B matched -> union covers nearly 100% -> uniqueness near 0%
-        self.assertEqual(result["checked_sources"], 2)
+        self.assertEqual(result["checked_sources"], 3)
         self.assertEqual(result["failed_sources"], 1)
-        self.assertEqual(len(result["matches"]), 2)
+        self.assertEqual(len(result["matches"]), 3)
         self.assertIsNotNone(result["uniqueness"])
         self.assertLessEqual(result["uniqueness"], 10)
-        # ua-stena.info must never appear
-        self.assertFalse(any("ua-stena.info" in m["link"] for m in result["matches"]))
+        # The uniqueness checker must include the user's own domain; aggregation exclusions do not apply here.
+        self.assertTrue(any("ua-stena.info" in m["link"] for m in result["matches"]))
         # Matched fragments must come from downloaded page texts
         excerpts = " ".join(m["excerpt"] for m in result["matches"])
         self.assertIn("Phoenix", excerpts)
