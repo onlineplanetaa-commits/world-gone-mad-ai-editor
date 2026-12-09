@@ -218,6 +218,72 @@ class SimilarityAndHonestScoringTests(unittest.TestCase):
         self.assertIsNone(res["uniqueness"])
         self.assertEqual(res["matches"], [])
 
+    def test_normalization_preserves_acronyms_possessives_and_zero_width_chars(self):
+        left = "The U.S. Pentagon\u2019s All-domain Anomaly Resolution Office released new\u200b coastal radar\u00ad telemetry logs in December."
+        right = "the us pentagon all-domain anomaly resolution office released new coastal radar telemetry logs in december"
+        pct, cnt, _ = uc.text_similarity_details(left, right)
+        self.assertGreaterEqual(cnt, 5)
+        self.assertEqual(pct, 100)
+
+    def test_syndicated_duplicate_shingles_not_double_counted_and_bing_quota_checked(self):
+        shared_text = (
+            "Independent coastal seismologists recorded nineteen brief acoustic tremors beneath basalt bedrock shelves near Anchorage during winter tidal surges. "
+            "Regional monitoring technicians inspected submarine power cables and hydrophone moorings without identifying mechanical faults."
+        )
+        unique_tail = (
+            "Separate archival meteorologists in Reykjavik catalogued pale stratospheric twilight bands drifting slowly above volcanic ridges before dawn. "
+            "Balloon radiosondes confirmed undisturbed polar wind shear throughout the entire observation period across western Iceland."
+        )
+        article = shared_text + "\n\n" + unique_tail
+
+        # 36 Seznam URLs (unrelated) + 12 Bing Web HTML URLs (including 2 syndicated mirrors with IDENTICAL shared_text)
+        seznam_urls = [f"https://seznam-host-{i}.example.org/story-{i}" for i in range(36)]
+        bing_urls = [f"https://bing-host-{i}.example.org/story-{i}" for i in range(12)]
+        fetched_urls = []
+
+        def fake_http_get(url, *, headers, timeout=(5.0, 9.0)):
+            if "search.seznam.cz" in url:
+                links = "".join(f'<a data-e-a="heading" href="{u}">Seznam Story {i}</a>' for i, u in enumerate(seznam_urls[:10]))
+                return 200, links, links.encode("utf-8")
+            if "www.bing.com/search" in url:
+                items = []
+                for i, u in enumerate(bing_urls):
+                    b64 = base64.urlsafe_b64encode(u.encode()).decode().rstrip("=")
+                    items.append(f'<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&u=a1{b64}">Bing Story {i}</a></h2><p>Snippet {i}</p></li>')
+                html_body = "".join(items)
+                return 200, html_body, html_body.encode("utf-8")
+            if "html.duckduckgo.com" in url:
+                return 202, "anomaly.js challenge", b"anomaly.js challenge"
+            return 200, "<rss><channel></channel></rss>", b"<rss><channel></channel></rss>"
+
+        def fake_fetch(url):
+            fetched_urls.append(url)
+            # Both bing-host-0 and bing-host-1 carry the EXACT SAME shared_text (syndication)
+            if url in (bing_urls[0], bing_urls[1]):
+                return shared_text + " Extra unrelated footer sentences about municipal harbor budgets.", ""
+            return (
+                "Completely unrelated museum exhibition article about medieval pottery shards unearthed in northern Bohemia "
+                "alongside ceramic kiln fragments and brass coinage from fourteenth century trading settlements."
+            ), ""
+
+        orig_get = uc._http_get
+        uc._http_get = fake_http_get
+        try:
+            res = uc.run_uniqueness_check(article, fake_fetch)
+        finally:
+            uc._http_get = orig_get
+
+        diag_map = {d["provider"]: d for d in res["diagnostics"]}
+        # Bing Web HTML found 12 URLs and MUST have pages actually fetched (not starved to 0/0!)
+        self.assertGreaterEqual(diag_map["Bing Web HTML"]["pages_fetched"], 5)
+        self.assertTrue(any(u.startswith("https://bing-host-") for u in fetched_urls))
+
+        # Two syndicated mirrors matching the SAME ~50% passage must NOT double-count to 0% unique!
+        self.assertEqual(len(res["matches"]), 2)
+        self.assertGreaterEqual(res["uniqueness"], 40)
+        self.assertLessEqual(res["uniqueness"], 65)
+        self.assertEqual(res["uniqueness"] + res["combined_overlap"], 100)
+
 
 class WebAppUniquenessRouteTests(unittest.TestCase):
     def test_web_app_uniqueness_route_and_clean_helper_defined(self):
@@ -257,6 +323,9 @@ class WebAppUniquenessRouteTests(unittest.TestCase):
             self.assertTrue(callable(getattr(wa, "_clean", None)))
             self.assertTrue(callable(getattr(wa, "check_text_uniqueness", None)))
             self.assertIn("Диагностика поисковых источников", wa.UNIQUENESS_PAGE)
+            self.assertIn("1–2 минут", wa.UNIQUENESS_PAGE)
+            self.assertIn("Этап 1", wa.UNIQUENESS_PAGE)
+            self.assertIn("Этап 2", wa.UNIQUENESS_PAGE)
 
             orig_req = wa.request
             orig_render = wa.render_template_string
@@ -271,8 +340,9 @@ class WebAppUniquenessRouteTests(unittest.TestCase):
                 long_text = "word " * 7000
                 called_with = {}
                 wa.check_text_uniqueness = lambda txt: called_with.setdefault("txt", txt) and {
-                    "uniqueness": 100, "checked_sources": 3, "failed_sources": 0,
-                    "total_urls_found": 3, "matches": [], "queries": 12,
+                    "uniqueness": 100, "combined_overlap": 0, "checked_sources": 3, "failed_sources": 0,
+                    "total_urls_found": 3, "total_queries_sent": 20, "sources_total": 6, "sources_working": 3,
+                    "sources_blocked": 1, "matches": [], "queries": 12,
                     "elapsed_seconds": 1.0, "diagnostics": [], "fetch_failures": [], "note": "ok",
                 }
                 wa.request = types.SimpleNamespace(form={"article_text": long_text}, args={})

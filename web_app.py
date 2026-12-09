@@ -134,13 +134,66 @@ def _extract_jsonld_article_bodies(value):
     return found
 
 
+def _fetch_msn_article_text(url, max_chars=12000):
+    """Fetch public MSN article JSON directly via assets.msn.com when msn.com HTML uses JS shell."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host not in ("www.msn.com", "msn.com"):
+        return "", ""
+    m = re.search(r"/([a-z]{2}-[a-z]{2})/.*?/(?:ar|vi)-([A-Za-z0-9]+)", parsed.path, re.I)
+    if not m:
+        return "", ""
+    locale, art_id = m.group(1).lower(), m.group(2)
+    api_host = "assets.msn.com"
+    try:
+        addresses = socket.getaddrinfo(api_host, 443, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(str(a[4][0]).split("%")[0]).is_global for a in addresses):
+            return "", "MSN asset host blocked by network policy."
+        api_url = f"https://{api_host}/content/view/v2/Detail/{locale}/{art_id}"
+        resp = requests.get(
+            api_url,
+            headers={"User-Agent": _UNIQUENESS_BROWSER_UA, "Accept": "application/json"},
+            timeout=(5, 8),
+        )
+        if resp.status_code != 200:
+            return "", f"MSN API HTTP {resp.status_code}"
+        data = resp.json()
+        body_html = str(data.get("body") or "")
+        if not body_html:
+            return "", "MSN article body unavailable."
+        soup = BeautifulSoup(body_html, "html.parser")
+        if soup is not None and hasattr(soup, "find_all"):
+            parts = [p.get_text(" ", strip=True) for p in soup.find_all("p")]
+            text = "\n\n".join(p for p in parts if len(p) > 25)
+            if len(text) < 200:
+                text = soup.get_text("\n", strip=True)
+        else:
+            text = _clean(body_html, limit=max_chars)
+        text = text[:max_chars]
+        if len(text) < 250:
+            return "", "MSN article text too short."
+        return text, ""
+    except Exception as exc:
+        return "", f"MSN fetch failed: {type(exc).__name__}"
+
+
 def fetch_article_text(url, max_chars=12000):
     """Fetch public article HTML safely and extract readable paragraph text."""
+    if is_user_excluded_site(url):
+        return "", "Source domain is excluded from research."
+    msn_text, msn_err = _fetch_msn_article_text(url, max_chars=max_chars)
+    if msn_text:
+        return msn_text, ""
+
     current_url = url
     headers = {
         "User-Agent": _UNIQUENESS_BROWSER_UA,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
+        "Upgrade-Insecure-Requests": "1",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
     }
     for _ in range(6):
         if is_user_excluded_site(current_url):
@@ -156,7 +209,7 @@ def fetch_article_text(url, max_chars=12000):
                 ip_str = str(address[4][0]).split("%")[0]
                 if not ipaddress.ip_address(ip_str).is_global:
                     return "", "The article host resolved to a non-public address; request blocked."
-            response = requests.get(current_url, headers=headers, timeout=(4, 7), allow_redirects=False, stream=True)
+            response = requests.get(current_url, headers=headers, timeout=(5, 9), allow_redirects=False, stream=True)
             if response.is_redirect or response.is_permanent_redirect:
                 location = response.headers.get("Location", "")
                 response.close()
@@ -166,7 +219,7 @@ def fetch_article_text(url, max_chars=12000):
                 continue
             if response.status_code == 202:
                 response.close()
-                return "", "HTTP 202 bot challenge / interstitial page."
+                return "", msn_err or "HTTP 202 bot challenge / interstitial page."
             response.raise_for_status()
             content_type = response.headers.get("Content-Type", "").lower()
             if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
@@ -197,7 +250,7 @@ def fetch_article_text(url, max_chars=12000):
                     continue
             for node in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript", "svg"]):
                 node.decompose()
-            candidates = soup.find_all(["article", "main"])
+            candidates = soup.find_all(["article", "main"]) + soup.find_all(attrs={"itemprop": "articleBody"})
             root = max(candidates, key=lambda node: len(node.get_text(" ", strip=True)), default=soup.body or soup)
             paragraphs = [p.get_text(" ", strip=True) for p in root.find_all("p")]
             extracted = "\n\n".join(p for p in paragraphs if len(p) > 45)
@@ -211,10 +264,10 @@ def fetch_article_text(url, max_chars=12000):
             if _is_bot_wall_page(extracted):
                 return "", "Blocked by bot verification or Cloudflare challenge."
             if len(extracted) < 250:
-                return "", "Not enough readable article text. The page may be blocked, script-rendered or paywalled."
+                return "", msn_err or "Not enough readable article text. The page may be blocked, script-rendered or paywalled."
             return extracted, ""
         except Exception as exc:
-            return "", "Could not retrieve article: " + str(exc)[:240]
+            return "", msn_err or ("Could not retrieve article: " + str(exc)[:240])
     return "", "Too many redirects while opening the article."
 
 
@@ -917,7 +970,10 @@ button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:12px 18p
 .notice{padding:12px;background:#292b31;border-radius:6px;margin:12px 0}.muted{font-size:13px}.score{font-size:38px;font-weight:bold}.bar{height:12px;background:#34363d;border-radius:10px;overflow:hidden;margin:8px 0 16px}.fill{height:100%;background:#389d69}
 .match{border-left:4px solid #d5a33c;padding:14px;background:#15161a;margin:12px 0;border-radius:4px}.match a{color:#ff858a}.tag{color:#d8b76a;font-size:13px;font-weight:bold;margin-bottom:4px}
 .excerpt{margin:8px 0;padding:10px 12px;background:#111318;border-left:3px solid #555963;border-radius:4px;color:#dedee4;font-size:14px}
-.stats{display:flex;gap:24px;flex-wrap:wrap;margin:10px 0}.stats strong{font-size:20px}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:14px 0}
+.stat-group{background:#15161a;border:1px solid #2d2f36;border-radius:8px;padding:14px}.stat-group.verify{border-color:#389d69}
+.stat-group-title{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#9ea2ae;margin-bottom:10px;font-weight:bold}
+.stats{display:flex;gap:20px;flex-wrap:wrap}.stats strong{font-size:21px}
 table.diag{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}table.diag th,table.diag td{text-align:left;padding:8px 10px;border-bottom:1px solid #2d2f36}table.diag th{color:#b5b6bd;font-weight:bold}
 .st-ok{color:#5ad48f;font-weight:bold}.st-blocked{color:#ff7b7b;font-weight:bold}.st-empty{color:#c9b26d}.st-error{color:#ffa463}
 footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:13px}
@@ -929,24 +985,34 @@ footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:
 <section class="panel"><h2>Вставь текст статьи</h2>
 <form method="post" action="/uniqueness" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Проверяем текст…';">
 <textarea name="article_text" required minlength="250" maxlength="30000" placeholder="Вставь сюда полный текст статьи на английском (от 250 до 30 000 символов)…">{{ article_text|default('') }}</textarea>
-<p class="muted">Рекомендуется вставлять текст без меню сайта, рекламы и служебных блоков. Проверка занимает несколько секунд.</p>
+<p class="muted">Рекомендуется вставлять текст без меню сайта, рекламы и служебных блоков. Проверка может занять до 1–2 минут в зависимости от количества найденных страниц.</p>
 <button type="submit">Проверить уникальность</button></form></section>
 {% if error %}<div class="notice">{{error}}</div>{% endif %}
 {% if result %}
 <section class="panel"><h2>Результат проверки</h2>
-{% if result.uniqueness is not none %}<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong><div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>{% else %}<div class="score">—</div><strong>Процент не удалось рассчитать</strong>{% endif %}
-<div class="stats">
-<div><strong>{{result.checked_sources}}</strong><br><span class="muted">Страниц проверено</span></div>
-<div><strong>{{result.failed_sources|default(0)}}</strong><br><span class="muted">Не удалось открыть</span></div>
-<div><strong>{{result.total_urls_found|default(0)}}</strong><br><span class="muted">URL найдено</span></div>
-<div><strong>{{result.matches|length}}</strong><br><span class="muted">Похожих страниц</span></div>
-<div><strong>{{result.queries}}</strong><br><span class="muted">Поисковых фрагментов</span></div>
-<div><strong>{{result.elapsed_seconds|default(0)}} сек</strong><br><span class="muted">Время проверки</span></div>
+{% if result.uniqueness is not none %}<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong>{% if result.combined_overlap is not none %} <span class="muted">(совокупное подтверждённое совпадение: {{result.combined_overlap}}%)</span>{% endif %}<div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>{% else %}<div class="score">—</div><strong>Процент не удалось рассчитать</strong>{% endif %}
+<div class="stats-grid">
+  <div class="stat-group">
+    <div class="stat-group-title">Этап 1 · Поиск кандидатов</div>
+    <div class="stats">
+      <div><strong>{{result.sources_working|default(0)}} / {{result.sources_total|default(6)}}</strong><br><span class="muted">Источников с результатами</span></div>
+      <div><strong>{{result.total_queries_sent|default(result.queries)}}</strong><br><span class="muted">Поисковых запросов ({{result.queries}} фрагм.)</span></div>
+      <div><strong>{{result.total_urls_found|default(0)}}</strong><br><span class="muted">Найдено URL</span></div>    </div>
+  </div>
+  <div class="stat-group verify">
+    <div class="stat-group-title">Этап 2 · Проверка реальных страниц</div>
+    <div class="stats">
+      <div><strong style="color:#5ad48f">{{result.checked_sources}}</strong><br><span class="muted">Реально проверено страниц</span></div>
+      <div><strong>{{result.failed_sources|default(0)}}</strong><br><span class="muted">Не удалось открыть</span></div>
+      <div><strong>{{result.matches|length}}</strong><br><span class="muted">Страниц с совпадениями</span></div>
+      <div><strong>{{result.elapsed_seconds|default(0)}} сек</strong><br><span class="muted">Время проверки</span></div>
+    </div>
+  </div>
 </div>
 <p class="muted">{{result.note}}</p>
-{% if result.matches %}<h3>Найденные похожие страницы</h3>
-{% for m in result.matches %}<div class="match"><div class="tag">Сходство текста: {{m.similarity}}% · совпало шинглов: {{m.matched_shingles_count|default(0)}}</div><strong>{{m.title}}</strong><p class="muted">{{m.domain}}{% if m.providers %} · найдено через: {{m.providers|join(', ')}}{% endif %}</p>{% if m.excerpt %}<div class="excerpt"><span class="muted">Совпадающий фрагмент:</span><br>{{m.excerpt}}</div>{% endif %}<a href="{{m.link}}" target="_blank" rel="noopener noreferrer">Открыть источник ({{m.link|truncate(70, True)}})</a></div>{% endfor %}
-{% elif result.checked_sources > 0 %}<div class="notice">По {{result.checked_sources}} проверенным страницам значимых текстовых совпадений не обнаружено. Это не гарантирует абсолютную уникальность во всех закрытых базах.</div>{% endif %}
+{% if result.matches %}<h3>Найденные похожие страницы ({{result.matches|length}})</h3>
+{% for m in result.matches %}<div class="match"><div class="tag">Сходство текста: {{m.similarity}}% · совпало 5-словных шинглов: {{m.matched_shingles_count|default(0)}}</div><strong>{{m.title}}</strong><p class="muted">{{m.domain}}{% if m.providers %} · найдено через: {{m.providers|join(', ')}}{% endif %}</p>{% if m.excerpt %}<div class="excerpt"><span class="muted">Совпадающий фрагмент:</span><br>{{m.excerpt}}</div>{% endif %}<a href="{{m.link}}" target="_blank" rel="noopener noreferrer">Открыть источник ({{m.link|truncate(70, True)}})</a></div>{% endfor %}
+{% elif result.checked_sources > 0 %}<div class="notice">По {{result.checked_sources}} реально проверенным страницам значимых текстовых совпадений не обнаружено. Это не гарантирует абсолютную уникальность во всех закрытых базах.</div>{% endif %}
 {% if result.diagnostics %}
 <h3>Диагностика поисковых источников</h3>
 <div style="overflow-x:auto">
