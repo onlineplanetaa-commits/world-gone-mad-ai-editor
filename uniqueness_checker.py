@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from dataclasses import dataclass
 import html
 import json
@@ -37,6 +37,15 @@ BROWSER_UA = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 APP_UA = "WorldGoneMadResearch/1.0 (https://world-gone-mad-ai-editor.onrender.com)"
+
+PROVIDER_ORDER = (
+    "Seznam Web",
+    "Bing Web HTML",
+    "Bing News RSS",
+    "Google News RSS",
+    "Wikipedia API",
+    "DuckDuckGo HTML",
+)
 
 STOPWORDS = frozenset({
     "the", "and", "for", "that", "with", "this", "from", "have", "were", "was",
@@ -115,6 +124,7 @@ SEARCH_BLOCK_SIGNATURES = (
     ("enable javascript and cookies", "Требуется JS и cookies (защита от ботов)"),
     ("sorry your network", "IP-подсеть заблокирована поисковиком"),
     ("inkapi error", "Ошибка шлюза поиска (INKApi Error)"),
+    ("turnstile", "Cloudflare Turnstile проверка"),
 )
 
 PAGE_BLOCK_SIGNATURES = (
@@ -126,6 +136,7 @@ PAGE_BLOCK_SIGNATURES = (
     "verify you are human",
     "access to this page has been denied",
     "please enable cookies",
+    "pardon our interruption",
 )
 
 
@@ -146,7 +157,10 @@ def clean_inline_text(value: str, limit: int = 500) -> str:
 
 
 def normalize_for_comparison(text: str) -> str:
-    value = unicodedata.normalize("NFKC", str(text or ""))
+    value = html.unescape(str(text or ""))
+    value = unicodedata.normalize("NFKC", value)
+    # Strip invisible zero-width chars / soft hyphens that frequently split scraped words
+    value = re.sub(r"[\u00ad\u200b\u200c\u200d\ufeff]", "", value)
     value = (
         value.replace("\u2018", "'")
         .replace("\u2019", "'")
@@ -157,6 +171,10 @@ def normalize_for_comparison(text: str) -> str:
         .replace("\u00a0", " ")
     )
     value = value.lower()
+    # Normalize dotted acronyms like U.S. / U.K. / U.N. -> us / uk / un before punctuation stripping
+    value = re.sub(r"\b([a-z])\.([a-z])\.(?:([a-z])\.)?", lambda m: "".join(g for g in m.groups() if g), value)
+    # Strip English possessives so "Pentagon's" and "Pentagon" normalize identically
+    value = re.sub(r"'s\b", "", value)
     value = re.sub(r"\s+", " ", value).strip()
     return value
 
@@ -175,7 +193,6 @@ def extract_shingles(text: str, size: int = 5) -> set[str]:
     out: set[str] = set()
     for i in range(len(tokens) - size + 1):
         gram = tokens[i : i + size]
-        # Guard against repetitive filler tokens (e.g. "test test test test test")
         if len(set(gram)) < 3:
             continue
         shingle = " ".join(gram)
@@ -193,6 +210,8 @@ def text_similarity_details(left: str, right: str, size: int = 5) -> tuple[int, 
         return 0, 0, set()
     matched = a & b
     pct = round(100 * len(matched) / max(1, len(a)))
+    if matched and pct == 0 and len(matched) >= 6:
+        pct = 1
     return pct, len(matched), matched
 
 
@@ -232,30 +251,32 @@ def unwrap_search_url(url: str) -> str:
 
         # Bing HTML click tracker: /ck/a?...&u=a1aHR0cHM6Ly8...
         if "bing.com" in host and parsed.path.startswith("/ck/"):
-            u_val = (qs.get("u") or [""])[0]
+            u_val = unquote((qs.get("u") or [""])[0]).strip()
             if u_val.startswith("a1") and len(u_val) > 4:
-                b64 = u_val[2:]
+                b64 = u_val[2:].replace("-", "+").replace("_", "/")
                 b64 += "=" * ((4 - len(b64) % 4) % 4)
-                decoded = base64.urlsafe_b64decode(b64).decode("utf-8", errors="ignore").strip()
+                decoded = base64.b64decode(b64).decode("utf-8", errors="ignore").strip()
                 if decoded.startswith(("http://", "https://")):
                     return decoded
+            if u_val.startswith(("http://", "https://")):
+                return u_val
 
         # Bing News RSS apiclick: /news/apiclick.aspx?...&url=https%3a%2f%2f...
         if "bing.com" in host and "url" in qs:
-            target = (qs.get("url") or [""])[0].strip()
+            target = unquote((qs.get("url") or [""])[0]).strip()
             if target.startswith(("http://", "https://")):
                 return target
 
         # DuckDuckGo redirect: uddg=https%3A%2F%2F...
         if "uddg" in qs:
-            target = (qs.get("uddg") or [""])[0].strip()
+            target = unquote((qs.get("uddg") or [""])[0]).strip()
             if target.startswith(("http://", "https://")):
                 return target
 
         # Google /url?q=... or /url?url=...
         if "google." in host and parsed.path == "/url":
             for key in ("q", "url"):
-                target = (qs.get(key) or [""])[0].strip()
+                target = unquote((qs.get(key) or [""])[0]).strip()
                 if target.startswith(("http://", "https://")):
                     return target
 
@@ -285,7 +306,6 @@ def _is_usable_candidate_url(url: str) -> bool:
     path_lower = (parsed.path or "").lower()
     if any(path_lower.endswith(ext) for ext in BINARY_EXTENSIONS):
         return False
-    # Avoid bare domain homepages unless path has meaningful depth or query
     if path_lower in ("", "/") and not parsed.query:
         return False
     return True
@@ -309,17 +329,17 @@ def _pick_exact_phrase(sentence: str) -> str:
                 continue
             score += 1.0 + min(len(w), 12) * 0.08
             if w[0].isupper() and j > 0:
-                score += 1.2
+                score += 1.3
             if any(ch.isdigit() for ch in w):
-                score += 1.0
+                score += 1.2
         if score > best_score:
             best_score = score
             best_slice = chunk
     return " ".join(best_slice)
 
 
-def _pick_keyword_query(sentence: str, max_terms: int = 6) -> str:
-    """Extract the most distinctive unquoted keywords/entities from a sentence."""
+def _pick_keyword_query(sentence: str, max_terms: int = 7) -> str:
+    """Extract the most distinctive unquoted keywords, entities, dates, and organizations."""
     words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]*", sentence)
     seen: set[str] = set()
     scored: list[tuple[float, int, str]] = []
@@ -330,9 +350,11 @@ def _pick_keyword_query(sentence: str, max_terms: int = 6) -> str:
         seen.add(low)
         weight = min(len(low), 14) * 0.3
         if w[0].isupper():
-            weight += 2.0 if idx > 0 else 0.7
+            weight += 2.2 if idx > 0 else 0.8
+        if w.isupper() and len(w) >= 2:
+            weight += 1.2
         if any(ch.isdigit() for ch in w):
-            weight += 1.5
+            weight += 1.8
         scored.append((weight, idx, w))
     scored.sort(key=lambda item: (-item[0], item[1]))
     chosen = sorted(scored[:max_terms], key=lambda item: item[1])
@@ -353,20 +375,20 @@ def _sentence_distinctiveness(sentence: str) -> float:
         return 0.0
     named = sum(1 for i, w in enumerate(words) if i > 0 and w[0].isupper())
     nums = sum(1 for w in words if any(ch.isdigit() for ch in w))
-    return len(content) + named * 1.5 + nums * 1.2
+    return len(content) + named * 1.5 + nums * 1.3
 
 
-def select_uniqueness_fragments(text: str, min_queries: int = 8, max_queries: int = 12) -> list[str]:
-    """Select 8-12 distinctive fragments spread evenly across start, middle, and end."""
+def select_uniqueness_fragments(text: str, min_queries: int = 8, max_queries: int = 14) -> list[str]:
+    """Select distinctive fragments spread evenly across start, middle, and end of the article."""
     cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
     if not cleaned:
         return []
 
     length = len(cleaned)
-    if length <= 1500:
+    if length <= 1200:
         desired = max(min_queries, 8)
-    elif length <= 6000:
-        desired = min(max_queries, 10)
+    elif length <= 4500:
+        desired = min(max_queries, 11)
     else:
         desired = max_queries
     desired = max(min_queries, min(max_queries, desired))
@@ -382,7 +404,6 @@ def select_uniqueness_fragments(text: str, min_queries: int = 8, max_queries: in
             continue
         candidates.append(s[:220])
 
-    # If the article is short or lacks sentence punctuation, create evenly spaced word windows.
     if len(candidates) < desired:
         all_words = cleaned.split()
         if len(all_words) <= 14:
@@ -396,7 +417,6 @@ def select_uniqueness_fragments(text: str, min_queries: int = 8, max_queries: in
                 chunk = " ".join(all_words[start : start + win]).strip(" \t\r\n\"'“”")
                 if len(chunk) >= 40:
                     window_candidates.append(chunk[:220])
-            # Combine sentence candidates with evenly spaced windows without near-duplicates
             merged = list(candidates)
             seen_prefixes = {c[:45].lower() for c in merged}
             for wc in window_candidates:
@@ -409,7 +429,6 @@ def select_uniqueness_fragments(text: str, min_queries: int = 8, max_queries: in
         return candidates[:max_queries]
 
     indexes = [round(i * (len(candidates) - 1) / (desired - 1)) for i in range(desired)]
-    # Preserve order while ensuring uniqueness
     picked: list[str] = []
     used_idx: set[int] = set()
     for idx in indexes:
@@ -421,7 +440,7 @@ def select_uniqueness_fragments(text: str, min_queries: int = 8, max_queries: in
     return picked[:max_queries]
 
 
-def build_fragment_specs(text: str, min_queries: int = 8, max_queries: int = 12) -> list[FragmentSpec]:
+def build_fragment_specs(text: str, min_queries: int = 8, max_queries: int = 14) -> list[FragmentSpec]:
     fragments = select_uniqueness_fragments(text, min_queries=min_queries, max_queries=max_queries)
     specs: list[FragmentSpec] = []
     for frag in fragments:
@@ -429,7 +448,7 @@ def build_fragment_specs(text: str, min_queries: int = 8, max_queries: int = 12)
             FragmentSpec(
                 fragment=frag,
                 exact_phrase=_pick_exact_phrase(frag),
-                keyword_query=_pick_keyword_query(frag, max_terms=6),
+                keyword_query=_pick_keyword_query(frag, max_terms=7),
             )
         )
     return specs
@@ -470,7 +489,7 @@ def _detect_block_reason(status_code: int, body_text: str) -> str:
     low = (body_text or "").lower()
     if status_code in (403, 429, 503):
         if status_code == 429:
-            return f"HTTP 429 · лимит запросов / временная блокировка"
+            return "HTTP 429 · лимит запросов / временная блокировка"
         if "sorry your network" in low:
             return f"HTTP {status_code} · подсеть заблокирована поисковиком"
         return f"HTTP {status_code} · доступ отклонён"
@@ -521,7 +540,6 @@ def _parse_seznam_results(html_text: str) -> list[dict[str, str]]:
                 })
             return items
 
-    # Regex fallback when bs4 is stubbed/unavailable
     for m in re.finditer(
         r'<a[^>]*data-e-a="heading"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
         html_text,
@@ -588,7 +606,6 @@ def _parse_rss_items(raw_bytes: bytes, *, strip_bing_click: bool = False) -> lis
         except Exception:
             pass
 
-    # Stdlib XML fallback
     try:
         root = ET.fromstring(raw_bytes.decode("utf-8", errors="replace"))
         for node in root.findall(".//item"):
@@ -672,10 +689,18 @@ def _parse_bing_html_results(html_text: str) -> list[dict[str, str]]:
         soup = _BeautifulSoup(html_text, "html.parser")
         if soup is not None and hasattr(soup, "select"):
             for node in soup.select("li.b_algo"):
-                anchor = node.select_one("h2 a")
+                anchor = node.select_one("h2 a") or node.select_one(".b_title a") or node.select_one("a[href^='http']")
                 if not anchor:
                     continue
-                href = unwrap_search_url(str(anchor.get("href") or ""))
+                raw_href = str(anchor.get("href") or "")
+                href = unwrap_search_url(raw_href)
+                # Fallback to visible <cite> URL if Bing tracking link could not be decoded
+                if ("bing.com/ck/" in href or not href.startswith(("http://", "https://"))) and node.select_one("cite"):
+                    cite_text = clean_inline_text(node.select_one("cite").get_text(" ", strip=True), 300)
+                    if cite_text and " › " not in cite_text:
+                        cand_cite = cite_text if cite_text.startswith(("http://", "https://")) else "https://" + cite_text
+                        if _is_usable_candidate_url(cand_cite):
+                            href = cand_cite
                 title = clean_inline_text(anchor.get_text(" ", strip=True), 300)
                 snip_el = node.select_one("p") or node.select_one(".b_caption")
                 summary = clean_inline_text(snip_el.get_text(" ", strip=True) if snip_el else "", 400)
@@ -754,15 +779,13 @@ def extract_best_matching_fragment(article_text: str, page_text: str, max_len: i
     if not art_5 and not art_3:
         return ""
 
-    # Split page text into clean sentences
-    cleaned = re.sub(r"\s+", " ", page_text).strip()
+    cleaned = re.sub(r"\s+", " ", html.unescape(page_text)).strip()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 45]
     if not sentences:
         return cleaned[:max_len]
 
     best_score = 0.0
     best_passage = ""
-    # Evaluate single sentences and adjacent sentence pairs
     windows = list(sentences)
     for i in range(len(sentences) - 1):
         pair = f"{sentences[i]} {sentences[i + 1]}"
@@ -811,13 +834,45 @@ def _provider_status_ru(status: str) -> str:
     }.get(status, status)
 
 
+def _select_candidates_for_fetch(
+    ranked_candidates: list[dict],
+    limit: int = 36,
+    per_provider_quota: int = 5,
+) -> list[dict]:
+    """Select up to `limit` candidates while ensuring every provider that found URLs gets checked."""
+    selected: list[dict] = []
+    selected_links: set[str] = set()
+
+    # Phase 1: Fair per-provider quota so providers with fewer query hits (e.g. Bing Web HTML) are never starved
+    for provider in PROVIDER_ORDER:
+        taken = 0
+        for cand in ranked_candidates:
+            if taken >= per_provider_quota or len(selected) >= limit:
+                break
+            if provider in cand["providers"] and cand["link"] not in selected_links:
+                selected.append(cand)
+                selected_links.add(cand["link"])
+                taken += 1
+
+    # Phase 2: Fill remaining slots strictly by highest rank score
+    for cand in ranked_candidates:
+        if len(selected) >= limit:
+            break
+        if cand["link"] not in selected_links:
+            selected.append(cand)
+            selected_links.add(cand["link"])
+
+    return selected
+
+
 def run_uniqueness_check(
     article_text: str,
     fetch_page_fn: Callable[[str], tuple[str, str]],
 ) -> dict:
-    """Execute multi-channel web uniqueness check with honest scoring and diagnostics."""
+    """Execute thorough multi-channel web uniqueness check with honest scoring and diagnostics."""
     t_start = time.monotonic()
-    specs = build_fragment_specs(article_text, min_queries=8, max_queries=12)
+    hard_deadline = t_start + 88.0  # Stay safely inside Render's 120s Gunicorn timeout
+    specs = build_fragment_specs(article_text, min_queries=8, max_queries=14)
     article_shingles = extract_shingles(article_text, size=5)
     article_tokens = set(tokenize_content_words(article_text))
 
@@ -825,6 +880,7 @@ def run_uniqueness_check(
         "User-Agent": BROWSER_UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
+        "Upgrade-Insecure-Requests": "1",
     }
     rss_headers = {
         "User-Agent": BROWSER_UA,
@@ -848,14 +904,7 @@ def run_uniqueness_check(
             "latencies_ms": [],
             "reason": "",
         }
-        for name in (
-            "Seznam Web",
-            "Bing News RSS",
-            "Google News RSS",
-            "Wikipedia API",
-            "Bing Web HTML",
-            "DuckDuckGo HTML",
-        )
+        for name in PROVIDER_ORDER
     }
 
     def _record_probe(name: str, code: int | None, latency_ms: int, reason: str = "") -> None:
@@ -867,7 +916,6 @@ def run_uniqueness_check(
         if reason and not st["reason"]:
             st["reason"] = reason
 
-    # Candidate storage keyed by canonical URL
     candidates_map: dict[str, dict] = {}
     domain_counts: dict[str, int] = {}
 
@@ -906,18 +954,19 @@ def run_uniqueness_check(
     def run_seznam() -> None:
         name = "Seznam Web"
         blocked_flag = {"hit": False}
-        fallback_indices = set(_select_indices(len(specs), min(6, len(specs))))
+        fallback_indices = set(_select_indices(len(specs), min(10, len(specs))))
 
         def query_one(idx: int, spec: FragmentSpec) -> tuple[int, list[dict[str, str]], bool]:
-            if blocked_flag["hit"]:
+            if blocked_flag["hit"] or time.monotonic() > hard_deadline - 25:
                 return idx, [], False
             q_exact = f'"{spec.exact_phrase}"'
             t0 = time.monotonic()
+            exact_hits: list[dict[str, str]] = []
             try:
                 status, body, _ = _http_get(
                     "https://search.seznam.cz/?q=" + quote_plus(q_exact),
                     headers=browser_headers,
-                    timeout=(4.0, 7.0),
+                    timeout=(4.5, 8.0),
                 )
                 ms = int((time.monotonic() - t0) * 1000)
                 blk = _detect_block_reason(status, body)
@@ -926,33 +975,31 @@ def run_uniqueness_check(
                     blocked_flag["hit"] = True
                     return idx, [], True
                 _record_probe(name, status, ms)
-                hits = _parse_seznam_results(body)
-                if hits:
-                    return idx, hits, False
+                exact_hits = _parse_seznam_results(body)
             except Exception as exc:
                 _record_probe(name, None, int((time.monotonic() - t0) * 1000), type(exc).__name__)
                 return idx, [], False
 
-            # Exact phrase returned 0 hits -> run bounded keyword fallback on spread fragments
-            if idx in fallback_indices and spec.keyword_query and not blocked_flag["hit"]:
+            # Run keyword fallback on spread fragments when exact hits are sparse (< 2)
+            kw_hits: list[dict[str, str]] = []
+            if len(exact_hits) < 2 and idx in fallback_indices and spec.keyword_query and not blocked_flag["hit"]:
                 t1 = time.monotonic()
                 try:
                     status2, body2, _ = _http_get(
                         "https://search.seznam.cz/?q=" + quote_plus(spec.keyword_query),
                         headers=browser_headers,
-                        timeout=(4.0, 7.0),
+                        timeout=(4.5, 8.0),
                     )
                     ms2 = int((time.monotonic() - t1) * 1000)
                     blk2 = _detect_block_reason(status2, body2)
                     if blk2:
                         _record_probe(name, status2, ms2, blk2)
                         blocked_flag["hit"] = True
-                        return idx, [], True
+                        return idx, exact_hits, True
                     _record_probe(name, status2, ms2)
-                    return idx, _parse_seznam_results(body2), False
-                except Exception as exc:
+                    kw_hits = _parse_seznam_results(body2)                except Exception as exc:
                     _record_probe(name, None, int((time.monotonic() - t1) * 1000), type(exc).__name__)
-            return idx, [], False
+            return idx, exact_hits + kw_hits, False
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             futs = [pool.submit(query_one, i, sp) for i, sp in enumerate(specs)]
@@ -960,7 +1007,7 @@ def run_uniqueness_check(
             for f in as_completed(futs):
                 idx, hits, blk = f.result()
                 any_blocked = any_blocked or blk
-                for item in hits[:5]:
+                for item in hits[:6]:
                     _add_candidate(item, name, idx)
         st = provider_stats[name]
         if st["urls_found"] > 0:
@@ -979,9 +1026,11 @@ def run_uniqueness_check(
 
     def run_bing_news_rss() -> None:
         name = "Bing News RSS"
-        picked_indices = _select_indices(len(specs), min(5, len(specs)))
+        picked_indices = _select_indices(len(specs), min(7, len(specs)))
 
         def query_one(idx: int) -> tuple[int, list[dict[str, str]]]:
+            if time.monotonic() > hard_deadline - 25:
+                return idx, []
             spec = specs[idx]
             t0 = time.monotonic()
             try:
@@ -989,21 +1038,17 @@ def run_uniqueness_check(
                     "https://www.bing.com/news/search?format=rss&setlang=en-us&q="
                     + quote_plus(spec.keyword_query)
                 )
-                status, body, raw = _http_get(url, headers=rss_headers, timeout=(4.0, 6.5))
+                status, _, raw = _http_get(url, headers=rss_headers, timeout=(4.5, 7.5))
                 ms = int((time.monotonic() - t0) * 1000)
                 if status >= 400:
                     _record_probe(name, status, ms, f"HTTP {status}")
                     return idx, []
                 _record_probe(name, status, ms)
                 parsed = _parse_rss_items(raw, strip_bing_click=True)
-                out = []
-                for it in parsed[:5]:
-                    out.append({
-                        "title": it["title"],
-                        "link": it["link"],
-                        "excerpt": it["summary"],
-                    })
-                return idx, out
+                return idx, [
+                    {"title": it["title"], "link": it["link"], "excerpt": it["summary"]}
+                    for it in parsed[:5]
+                ]
             except Exception as exc:
                 _record_probe(name, None, int((time.monotonic() - t0) * 1000), type(exc).__name__)
                 return idx, []
@@ -1030,34 +1075,29 @@ def run_uniqueness_check(
 
     def run_google_news_rss() -> None:
         name = "Google News RSS"
-        picked_indices = _select_indices(len(specs), min(4, len(specs)))
+        picked_indices = _select_indices(len(specs), min(6, len(specs)))
         raw_leads: list[tuple[int, dict[str, str]]] = []
         seen_headlines: set[str] = set()
 
         def query_one(idx: int) -> tuple[int, list[dict[str, str]]]:
+            if time.monotonic() > hard_deadline - 25:
+                return idx, []
             spec = specs[idx]
             t0 = time.monotonic()
             try:
                 q = f'"{spec.exact_phrase}"'
-                url = (
-                    "https://news.google.com/rss/search?hl=en&gl=US&ceid=US:en&q="
-                    + quote_plus(q)
-                )
-                status, body, raw = _http_get(url, headers=rss_headers, timeout=(4.0, 8.0))
+                url = "https://news.google.com/rss/search?hl=en&gl=US&ceid=US:en&q=" + quote_plus(q)
+                status, _, raw = _http_get(url, headers=rss_headers, timeout=(4.5, 7.5))
                 ms = int((time.monotonic() - t0) * 1000)
                 if status >= 400:
                     _record_probe(name, status, ms, f"HTTP {status}")
                     return idx, []
                 _record_probe(name, status, ms)
                 parsed = _parse_rss_items(raw, strip_bing_click=False)
-                # If exact quoted query gave 0 RSS items, retry once with keywords
                 if not parsed and spec.keyword_query:
                     t1 = time.monotonic()
-                    url2 = (
-                        "https://news.google.com/rss/search?hl=en&gl=US&ceid=US:en&q="
-                        + quote_plus(spec.keyword_query)
-                    )
-                    st2, _, raw2 = _http_get(url2, headers=rss_headers, timeout=(4.0, 8.0))
+                    url2 = "https://news.google.com/rss/search?hl=en&gl=US&ceid=US:en&q=" + quote_plus(spec.keyword_query)
+                    st2, _, raw2 = _http_get(url2, headers=rss_headers, timeout=(4.5, 7.5))
                     _record_probe(name, st2, int((time.monotonic() - t1) * 1000))
                     if st2 < 400:
                         parsed = _parse_rss_items(raw2, strip_bing_click=False)
@@ -1074,10 +1114,9 @@ def run_uniqueness_check(
                         seen_headlines.add(h_key)
                         raw_leads.append((idx, entry))
 
-        # Resolve Google News article URLs safely (circuit-breaker on 429; fallback via Seznam site: lookup)
         batchexecute_blocked = False
         unresolved_leads: list[tuple[int, dict[str, str]]] = []
-        for idx, entry in raw_leads[:6]:
+        for idx, entry in raw_leads[:8]:
             if not batchexecute_blocked:
                 resolved, err = _resolve_google_news_via_batchexecute(entry["link"])
                 if resolved:
@@ -1091,8 +1130,9 @@ def run_uniqueness_check(
                     batchexecute_blocked = True
             unresolved_leads.append((idx, entry))
 
-        # Fallback resolution using publisher domain + headline words via Seznam
-        for idx, entry in unresolved_leads[:4]:
+        for idx, entry in unresolved_leads[:6]:
+            if time.monotonic() > hard_deadline - 25:
+                break
             src_dom = normalize_domain(urlparse(entry.get("source_url") or "").hostname or "")
             headline = entry["title"].rsplit(" - ", 1)[0].strip()
             h_words = " ".join(re.findall(r"[A-Za-z0-9]{3,}", headline)[:6])
@@ -1115,10 +1155,16 @@ def run_uniqueness_check(
         st = provider_stats[name]
         if st["urls_found"] > 0:
             st["status"] = "ok"
-            st["reason"] = f"HTTP 200 · найдено и раскрыто URL: {st['urls_found']}"
+            if batchexecute_blocked:
+                st["reason"] = f"HTTP 200 · URL: {st['urls_found']} (через доменный поиск при HTTP 429 batchexecute)"
+            else:
+                st["reason"] = f"HTTP 200 · найдено и раскрыто URL: {st['urls_found']}"
         elif raw_leads and batchexecute_blocked:
             st["status"] = "blocked"
             st["reason"] = "RSS HTTP 200, но редиректы Google News (batchexecute) отклонены HTTP 429"
+        elif 200 in st["http_codes"]:
+            st["status"] = "empty"
+            st["reason"] = "HTTP 200 · новостные совпадения не найдены"
         elif st["reason"]:
             st["status"] = "error"
         else:
@@ -1127,17 +1173,19 @@ def run_uniqueness_check(
 
     def run_wikipedia() -> None:
         name = "Wikipedia API"
-        picked_indices = _select_indices(len(specs), min(4, len(specs)))
+        picked_indices = _select_indices(len(specs), min(5, len(specs)))
 
         def query_one(idx: int) -> tuple[int, list[dict[str, str]]]:
+            if time.monotonic() > hard_deadline - 25:
+                return idx, []
             spec = specs[idx]
             t0 = time.monotonic()
             try:
                 url = (
                     "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json"
-                    "&srlimit=4&srsearch=" + quote_plus(spec.keyword_query)
+                    "&srlimit=5&srsearch=" + quote_plus(spec.keyword_query)
                 )
-                status, body, _ = _http_get(url, headers=wiki_headers, timeout=(4.0, 7.0))
+                status, body, _ = _http_get(url, headers=wiki_headers, timeout=(4.5, 7.5))
                 ms = int((time.monotonic() - t0) * 1000)
                 if status >= 400:
                     _record_probe(name, status, ms, f"HTTP {status}")
@@ -1170,18 +1218,22 @@ def run_uniqueness_check(
         if st["urls_found"] > 0:
             st["status"] = "ok"
             st["reason"] = f"HTTP 200 · статей Wikipedia: {st['urls_found']}"
+        elif any(c in (403, 429) for c in st["http_codes"]):
+            st["status"] = "blocked"
+        elif 200 in st["http_codes"]:
+            st["status"] = "empty"
+            st["reason"] = "HTTP 200 · совпадений в Wikipedia не найдено"
         elif st["reason"]:
-            st["status"] = "blocked" if any(c in (403, 429) for c in st["http_codes"]) else "error"
+            st["status"] = "error"
         else:
             st["status"] = "empty"
             st["reason"] = "HTTP 200 · совпадений в Wikipedia не найдено"
 
     def run_bing_web_probe() -> None:
         name = "Bing Web HTML"
-        picked_indices = _select_indices(len(specs), min(3, len(specs)))
+        picked_indices = _select_indices(len(specs), min(6, len(specs)))
         if not picked_indices:
             return
-        # Probe first fragment; only continue if Bing returns real b_algo links
         first_idx = picked_indices[0]
         t0 = time.monotonic()
         try:
@@ -1189,10 +1241,22 @@ def run_uniqueness_check(
                 "https://www.bing.com/search?setlang=en&cc=US&q="
                 + quote_plus(f'"{specs[first_idx].exact_phrase}"')
             )
-            status, body, _ = _http_get(url, headers=browser_headers, timeout=(4.0, 8.0))
+            status, body, _ = _http_get(url, headers=browser_headers, timeout=(4.5, 8.5))
             ms = int((time.monotonic() - t0) * 1000)
             blk = _detect_block_reason(status, body)
             hits = _parse_bing_html_results(body) if not blk else []
+            # If exact quoted probe returned 0, try keyword probe once before concluding Bing is blocked
+            if not blk and not hits and specs[first_idx].keyword_query:
+                _record_probe(name, status, ms)
+                t0b = time.monotonic()
+                url_kw = (
+                    "https://www.bing.com/search?setlang=en&cc=US&q="
+                    + quote_plus(specs[first_idx].keyword_query)
+                )
+                status, body, _ = _http_get(url_kw, headers=browser_headers, timeout=(4.5, 8.5))
+                ms = int((time.monotonic() - t0b) * 1000)
+                blk = _detect_block_reason(status, body)
+                hits = _parse_bing_html_results(body) if not blk else []
             if blk:
                 _record_probe(name, status, ms, blk)
                 provider_stats[name]["status"] = "blocked"
@@ -1202,28 +1266,35 @@ def run_uniqueness_check(
                 provider_stats[name]["status"] = "blocked"
                 return
             _record_probe(name, status, ms)
-            for item in hits[:5]:
+            for item in hits[:6]:
                 _add_candidate(item, name, first_idx)
         except Exception as exc:
             _record_probe(name, None, int((time.monotonic() - t0) * 1000), type(exc).__name__)
             provider_stats[name]["status"] = "error"
             return
 
-        # Probe remaining 2 fragments since Bing Web worked on this host
         for idx in picked_indices[1:]:
+            if time.monotonic() > hard_deadline - 25:
+                break
             t1 = time.monotonic()
             try:
-                url = (
-                    "https://www.bing.com/search?setlang=en&cc=US&q="
-                    + quote_plus(f'"{specs[idx].exact_phrase}"')
-                )
-                status, body, _ = _http_get(url, headers=browser_headers, timeout=(4.0, 8.0))
+                q_str = f'"{specs[idx].exact_phrase}"'
+                url = "https://www.bing.com/search?setlang=en&cc=US&q=" + quote_plus(q_str)
+                status, body, _ = _http_get(url, headers=browser_headers, timeout=(4.5, 8.5))
                 ms = int((time.monotonic() - t1) * 1000)
                 if _detect_block_reason(status, body):
-                    _record_probe(name, status, ms)
+                    _record_probe(name, status, ms, "Прервано: обнаружена блокировка Bing при повторном запросе")
                     break
                 _record_probe(name, status, ms)
-                for item in _parse_bing_html_results(body)[:5]:
+                hits_more = _parse_bing_html_results(body)
+                if not hits_more and specs[idx].keyword_query:
+                    t1b = time.monotonic()
+                    url_kw = "https://www.bing.com/search?setlang=en&cc=US&q=" + quote_plus(specs[idx].keyword_query)
+                    st_kw, body_kw, _ = _http_get(url_kw, headers=browser_headers, timeout=(4.5, 8.5))
+                    _record_probe(name, st_kw, int((time.monotonic() - t1b) * 1000))
+                    if not _detect_block_reason(st_kw, body_kw):
+                        hits_more = _parse_bing_html_results(body_kw)
+                for item in hits_more[:6]:
                     _add_candidate(item, name, idx)
             except Exception:
                 break
@@ -1234,7 +1305,7 @@ def run_uniqueness_check(
 
     def run_ddg_probe() -> None:
         name = "DuckDuckGo HTML"
-        picked_indices = _select_indices(len(specs), min(3, len(specs)))
+        picked_indices = _select_indices(len(specs), min(4, len(specs)))
         if not picked_indices:
             return
         first_idx = picked_indices[0]
@@ -1262,6 +1333,8 @@ def run_uniqueness_check(
             return
 
         for idx in picked_indices[1:]:
+            if time.monotonic() > hard_deadline - 25:
+                break
             t1 = time.monotonic()
             try:
                 url = "https://html.duckduckgo.com/html/?q=" + quote_plus(f'"{specs[idx].exact_phrase}"')
@@ -1281,10 +1354,10 @@ def run_uniqueness_check(
     with ThreadPoolExecutor(max_workers=6) as pool:
         provider_futs = [
             pool.submit(run_seznam),
+            pool.submit(run_bing_web_probe),
             pool.submit(run_bing_news_rss),
             pool.submit(run_google_news_rss),
             pool.submit(run_wikipedia),
-            pool.submit(run_bing_web_probe),
             pool.submit(run_ddg_probe),
         ]
         for f in as_completed(provider_futs):
@@ -1293,7 +1366,7 @@ def run_uniqueness_check(
             except Exception:
                 pass
 
-    # Rank candidate pages before downloading so the most promising pages are always checked
+    # Rank candidates before downloading
     ranked_candidates = list(candidates_map.values())
     for cand in ranked_candidates:
         snip_tokens = set(tokenize_content_words(f"{cand['title']} {cand['excerpt']}"))
@@ -1304,9 +1377,11 @@ def run_uniqueness_check(
             + min(tok_overlap, 15) * 0.5
         )
     ranked_candidates.sort(key=lambda c: -c["_rank_score"])
-    to_fetch = ranked_candidates[:16]
 
-    # Download & verify actual candidate pages concurrently
+    primary_batch = _select_candidates_for_fetch(ranked_candidates, limit=36, per_provider_quota=5)
+    selected_links = {c["link"] for c in primary_batch}
+    reserve_batch = [c for c in ranked_candidates if c["link"] not in selected_links]
+
     checked_items: list[dict] = []
     fetch_failures: list[str] = []
 
@@ -1342,50 +1417,80 @@ def run_uniqueness_check(
             "providers": sorted(cand["providers"]),
         }
 
-    if to_fetch:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            futs = [pool.submit(compare_candidate, cand) for cand in to_fetch]
-            for f in as_completed(futs):
-                try:
-                    res_item = f.result()
-                    checked_items.append(res_item)
-                    if not res_item["page_checked"] and len(fetch_failures) < 6:
-                        fetch_failures.append(f"{res_item['domain']}: {res_item['fetch_error']}")
-                except Exception as exc:
-                    if len(fetch_failures) < 6:
-                        fetch_failures.append(str(exc)[:140])
+    def _run_fetch_batch(batch: list[dict]) -> None:
+        if not batch:
+            return
+        pool = ThreadPoolExecutor(max_workers=10)
+        pending = {pool.submit(compare_candidate, cand): cand for cand in batch}
+        try:
+            while pending:
+                remaining = hard_deadline - time.monotonic()
+                if remaining <= 0:
+                    for fut, cand in pending.items():
+                        fut.cancel()
+                        for pname in cand["providers"]:
+                            provider_stats[pname]["pages_failed"] += 1
+                        if len(fetch_failures) < 10:
+                            fetch_failures.append(f"{cand['domain']}: Превышено общее время проверки")
+                    break
+                done, not_done = wait(pending.keys(), timeout=min(remaining, 10.0), return_when=FIRST_COMPLETED)
+                if not done:
+                    continue
+                for fut in done:
+                    cand = pending.pop(fut)
+                    try:
+                        res_item = fut.result()
+                        checked_items.append(res_item)
+                        if not res_item["page_checked"] and len(fetch_failures) < 10:
+                            fetch_failures.append(f"{res_item['domain']}: {res_item['fetch_error']}")
+                    except Exception as exc:
+                        for pname in cand["providers"]:
+                            provider_stats[pname]["pages_failed"] += 1
+                        if len(fetch_failures) < 10:
+                            fetch_failures.append(f"{cand['domain']}: {str(exc)[:120]}")
+        finally:
+            pool.shutdown(wait=False)
+
+    _run_fetch_batch(primary_batch)
+
+    # Rescue batch if many initial pages failed/blocked and we still have spare time + candidates
+    valid_so_far = sum(1 for it in checked_items if it["page_checked"])
+    if valid_so_far < 24 and reserve_batch and (hard_deadline - time.monotonic()) > 12.0:
+        _run_fetch_batch(reserve_batch[:10])
 
     full_pages = [it for it in checked_items if it["page_checked"]]
     failed_pages = [it for it in checked_items if not it["page_checked"]]
 
-    # Match requires >= 3% overlap AND >= 2 matched 5-word content shingles (prevents single proper-noun false positives)
     matches = [
         it for it in full_pages
-        if it["similarity"] >= 3 and it["matched_shingles_count"] >= 2
+        if (it["matched_shingles_count"] >= 2 and it["similarity"] >= 3)
+        or (it["matched_shingles_count"] >= 6 and it["similarity"] >= 1)
     ]
     matches.sort(key=lambda it: (-it["similarity"], -it["matched_shingles_count"]))
-    matches = matches[:15]
+    matches = matches[:20]
 
-    # Strip internal matched_shingles set after computing union
+    # Deduplicated union STRICTLY across confirmed matching pages
     matched_union: set[str] = set()
-    for it in full_pages:
-        if it["matched_shingles_count"] >= 2:
-            matched_union.update(it["matched_shingles"])
     for it in matches:
+        matched_union.update(it["matched_shingles"])
+    for it in full_pages:
         it.pop("matched_shingles", None)
 
     if full_pages:
-        if article_shingles:
+        if article_shingles and matched_union:
             combined_overlap = min(100, round(100 * len(matched_union) / len(article_shingles)))
+            if combined_overlap == 0 and matches:
+                combined_overlap = 1
         else:
-            combined_overlap = max((m["similarity"] for m in matches), default=0)
+            combined_overlap = 0
         uniqueness = max(0, min(100, 100 - combined_overlap))
         note = (
-            "Процент рассчитан только по реально загруженным и проверенным страницам "
-            "(нормализованное сравнение 5-word shingles с учётом пересечения из нескольких источников). "
-            "Поисковые сниппеты не влияют на оценку."
+            "Процент уникальности рассчитан строго по реально загруженным и проверенным страницам "
+            "(нормализованное сравнение 5-word shingles с дедуплицированным объединением совпадений из нескольких источников). "
+            "Поисковые сниппеты и недоступные страницы не участвуют в расчёте."
         )
     else:
+        combined_overlap = None
         uniqueness = None
         if checked_items:
             note = (
@@ -1399,18 +1504,19 @@ def run_uniqueness_check(
             )
 
     diagnostics = []
-    for name in (
-        "Seznam Web",
-        "Bing News RSS",
-        "Google News RSS",
-        "Wikipedia API",
-        "Bing Web HTML",
-        "DuckDuckGo HTML",
-    ):
+    total_queries_sent = 0
+    sources_working = 0
+    sources_blocked = 0
+    for name in PROVIDER_ORDER:
         st = provider_stats[name]
         lats = st["latencies_ms"]
         avg_ms = round(sum(lats) / len(lats)) if lats else 0
         codes_str = ", ".join(str(c) for c in st["http_codes"]) if st["http_codes"] else "—"
+        total_queries_sent += st["queries_sent"]
+        if st["status"] == "ok":
+            sources_working += 1
+        elif st["status"] == "blocked":
+            sources_blocked += 1
         diagnostics.append({
             "provider": name,
             "status": st["status"],
@@ -1427,9 +1533,14 @@ def run_uniqueness_check(
     elapsed_seconds = round(time.monotonic() - t_start, 2)
     return {
         "uniqueness": uniqueness,
+        "combined_overlap": combined_overlap,
         "checked_sources": len(full_pages),
         "failed_sources": len(failed_pages),
         "total_urls_found": len(candidates_map),
+        "total_queries_sent": total_queries_sent,
+        "sources_total": len(PROVIDER_ORDER),
+        "sources_working": sources_working,
+        "sources_blocked": sources_blocked,
         "matches": matches,
         "queries": len(specs),
         "elapsed_seconds": elapsed_seconds,
