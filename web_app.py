@@ -190,7 +190,7 @@ footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:
 </style>
 </head>
 <body>
-<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">ИИ-РЕДАКТОР · Поиск и проверка материалов для публикаций</div><nav class="topnav"><a href="/">Поиск</a><a href="/sites">Сайты</a></nav></header>
+<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">ИИ-РЕДАКТОР · Поиск и проверка материалов для публикаций</div><nav class="topnav"><a href="/">Поиск</a><a href="/sites">Сайты</a><a href="/uniqueness">Уникальность текста</a></nav></header>
 <main>
 <div class="notice warn">Только исследование. Ничего не публикуется автоматически. Результаты поиска — зацепки, а не подтверждённые факты. Проверяйте первоисточник.</div>
 <section class="panel">
@@ -850,6 +850,140 @@ def _render_job_state(job, limit=None):
         search_stats=stats_copy or None,
     )
 
+
+
+
+UNIQUENESS_PAGE = r"""
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка уникальности · World Gone Mad</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#f3f3f3;font:16px Arial,sans-serif;line-height:1.5}
+header{background:#18191d;border-bottom:2px solid #444;padding:20px max(18px,calc((100% - 1050px)/2))}
+main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:25px;font-weight:bold}.brand span{color:#ef454b}.sub,.muted{color:#aaa}.topnav{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}.topnav a{padding:7px 12px;border:1px solid #454750;border-radius:6px;color:#fff;text-decoration:none}
+.panel,.result{background:#1b1d22;border:1px solid #34363d;border-radius:9px;padding:20px;margin:18px 0}
+h2{margin:0 0 12px;font-size:21px}textarea{width:100%;min-height:280px;padding:13px;border:1px solid #555963;border-radius:6px;background:#111318;color:#fff;font:15px/1.55 Arial;resize:vertical}
+button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:12px 18px;font-weight:bold;font-size:15px;cursor:pointer;margin-top:12px}button:disabled{opacity:.6}
+.notice{padding:12px;background:#292b31;border-radius:6px;margin:12px 0}.muted{font-size:13px}.score{font-size:38px;font-weight:bold}.bar{height:12px;background:#34363d;border-radius:10px;overflow:hidden;margin:8px 0 16px}.fill{height:100%;background:#389d69}.match{border-left:4px solid #d5a33c;padding:12px;background:#15161a;margin:12px 0;border-radius:4px}.match a{color:#ff858a}.tag{color:#d8b76a;font-size:13px}.stats{display:flex;gap:24px;flex-wrap:wrap}.stats strong{font-size:20px}footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:13px}
+</style></head><body>
+<header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">Проверка текста на совпадения в открытом интернете</div>
+<nav class="topnav"><a href="/">Поиск</a><a href="/sites">Сайты</a><a href="/uniqueness">Уникальность текста</a></nav></header>
+<main>
+<div class="notice">Бесплатная ориентировочная проверка. Сервис ищет совпадения через открытый поисковый индекс и сравнивает доступные страницы. Он не имеет доступа к закрытым антиплагиатным базам.</div>
+<section class="panel"><h2>Вставь текст статьи</h2>
+<form method="post" action="/uniqueness" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Проверяем текст…';">
+<textarea name="article_text" required minlength="250" maxlength="30000" placeholder="Вставь сюда полный текст статьи (от 250 до 30 000 символов)…">{{ article_text|default('') }}</textarea>
+<p class="muted">Рекомендуется вставлять текст без меню сайта, рекламы и служебных блоков. Проверка занимает некоторое время.</p>
+<button type="submit">Проверить уникальность</button></form></section>
+{% if error %}<div class="notice">{{error}}</div>{% endif %}
+{% if result %}
+<section class="panel"><h2>Результат проверки</h2>
+<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong>
+<div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>
+<div class="stats"><div><strong>{{result.checked_sources}}</strong><br><span class="muted">Страниц проверено</span></div><div><strong>{{result.matches|length}}</strong><br><span class="muted">Похожих страниц</span></div><div><strong>{{result.queries}}</strong><br><span class="muted">Поисковых фрагментов</span></div></div>
+<p class="muted">{{result.note}}</p>
+{% if result.matches %}<h3>Найденные похожие страницы</h3>
+{% for m in result.matches %}<div class="match"><div class="tag">Сходство текста: {{m.similarity}}%</div><strong>{{m.title}}</strong><p class="muted">{{m.domain}}</p>{% if m.excerpt %}<p>{{m.excerpt}}</p>{% endif %}<a href="{{m.link}}" target="_blank" rel="noopener noreferrer">Открыть источник</a></div>{% endfor %}
+{% else %}<div class="notice">По проверенным поисковым фрагментам похожие страницы не обнаружены. Это не гарантирует абсолютную уникальность.</div>{% endif %}
+</section>{% endif %}
+</main><footer>World Gone Mad AI Editor · Результат носит справочный характер и не является официальным заключением антиплагиата.</footer>
+</body></html>
+"""
+
+
+def _uniqueness_fragments(text, max_queries=8):
+    """Select distinctive, reasonably long sentences for exact-phrase web searches."""
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    sentences = re.split(r"(?<=[.!?])\s+", cleaned)
+    candidates = []
+    for sentence in sentences:
+        sentence = sentence.strip(" \t\r\n\"'“”")
+        words = re.findall(r"[A-Za-zА-Яа-яЁё0-9'-]+", sentence)
+        if len(words) < 9 or len(sentence) < 65:
+            continue
+        # Avoid very generic opening/closing sentences and keep query size bounded.
+        candidates.append(sentence[:190])
+    if not candidates:
+        words = cleaned.split()
+        candidates = [" ".join(words[i:i+18]) for i in range(0, max(1, len(words)-17), 18)]
+    # Spread queries across the article instead of checking only its opening.
+    if len(candidates) <= max_queries:
+        return candidates
+    indexes = [round(i * (len(candidates)-1) / (max_queries-1)) for i in range(max_queries)]
+    return [candidates[i] for i in indexes]
+
+
+def _text_similarity(left, right):
+    """Conservative word-shingle overlap; ignores punctuation and common short words."""
+    def shingles(value):
+        tokens = re.findall(r"[a-z0-9]{3,}", (value or "").lower())
+        stop = {"the","and","for","that","with","this","from","have","were","was","are","has","had","but","not","you","his","her","their","they","into","its","also","than","then","when","where","what","who","which","will","would","could","about","after","before"}
+        tokens = [t for t in tokens if t not in stop]
+        return {" ".join(tokens[i:i+5]) for i in range(max(0, len(tokens)-4))}
+    a, b = shingles(left), shingles(right)
+    if not a or not b:
+        return 0
+    return round(100 * len(a & b) / max(1, len(a)))
+
+
+def check_text_uniqueness(article_text):
+    fragments = _uniqueness_fragments(article_text)
+    found, seen = [], set()
+    checked = 0
+    for fragment in fragments:
+        query = '"' + fragment.replace('"', ' ') + '"'
+        url = "https://www.bing.com/search?format=rss&q=" + quote_plus(query)
+        try:
+            response = requests.get(url, headers={"User-Agent":"Mozilla/5.0 (compatible; WorldGoneMadUniqueness/1.0)", "Accept":"application/rss+xml,application/xml,text/xml"}, timeout=(4, 8))
+            response.raise_for_status()
+            parsed = feedparser.parse(response.content)
+            for entry in (parsed.entries or [])[:8]:
+                link = str(entry.get("link") or "").strip()
+                title = _clean(entry.get("title") or "", 300)
+                summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
+                if not link.startswith(("http://","https://")) or not title:
+                    continue
+                host = (urlparse(link).hostname or "").lower()
+                if not host or host.endswith("bing.com") or host.endswith("microsoft.com"):
+                    continue
+                key = link.split("#",1)[0].rstrip("/")
+                if key in seen:
+                    continue
+                seen.add(key)
+                checked += 1
+                page_text, _ = fetch_article_text(link)
+                compare_text = page_text or summary
+                similarity = _text_similarity(article_text, compare_text)
+                # A result is relevant only when the exact phrase query returned it;
+                # show it even if the page blocks crawling, with a lower-confidence score.
+                found.append({"title":title,"link":link,"domain":host,"excerpt":summary[:360],"similarity":similarity})
+        except Exception:
+            continue
+    found.sort(key=lambda item:item["similarity"], reverse=True)
+    matches = [item for item in found if item["similarity"] >= 8][:15]
+    # A deliberately conservative estimate: only measured overlap contributes.
+    highest = max([item["similarity"] for item in matches] or [0])
+    uniqueness = max(0, min(100, 100-highest))
+    note = ("Оценка основана на максимальном сходстве с доступными найденными страницами; поисковик может не показать часть интернета."
+            if checked else "Поисковая выдача не вернула доступных результатов. Процент 100% в этом случае не присваивается.")
+    if not checked:
+        uniqueness = 0
+    return {"uniqueness":uniqueness,"checked_sources":checked,"matches":matches,"queries":len(fragments),"note":note}
+
+
+@app.get("/uniqueness")
+def uniqueness_page():
+    return render_template_string(UNIQUENESS_PAGE, article_text="", result=None, error=None)
+
+
+@app.post("/uniqueness")
+def uniqueness_check():
+    article_text = request.form.get("article_text", "").strip()
+    if len(article_text) < 250:
+        return render_template_string(UNIQUENESS_PAGE, article_text=article_text, result=None, error="Вставь статью длиной не менее 250 символов.")
+    if len(article_text) > 30000:
+        article_text = article_text[:30000]
+    result = check_text_uniqueness(article_text)
+    return render_template_string(UNIQUENESS_PAGE, article_text=article_text, result=result, error=None)
 
 
 @app.get("/sites")
