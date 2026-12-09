@@ -67,9 +67,27 @@ class FragmentAndNormalizationTests(unittest.TestCase):
         yahoo = "https://r.search.yahoo.com/_ylt=123/RU=" + quote_plus(target) + "/RK=2"
         self.assertEqual(uc.unwrap_search_url(yahoo), target)
 
-        self.assertFalse(uc._is_usable_candidate_url("https://ua-stena.info/ufo-article"))
+        self.assertTrue(uc._is_usable_candidate_url("https://ua-stena.info/ufo-article"))
         self.assertFalse(uc._is_usable_candidate_url("https://www.youtube.com/watch?v=abc"))
         self.assertTrue(uc._is_usable_candidate_url(target))
+
+
+class HeadlineSearchTests(unittest.TestCase):
+    def test_extracts_pasted_headline_for_google_news_search(self):
+        article = (
+            "Mysterious Cube the Size of the Moon Spotted in NASA Image of the Sun\n\n"
+            "Researchers examining a solar image noticed an unusual dark shape."
+        )
+        self.assertEqual(
+            uc._extract_headline_search_phrase(article),
+            "Mysterious Cube the Size of the Moon Spotted in NASA Image of the Sun",
+        )
+
+    def test_ignores_short_non_headline_first_line(self):
+        self.assertEqual(
+            uc._extract_headline_search_phrase("NASA\n\nA longer article body follows here."),
+            "",
+        )
 
 
 class SimilarityAndHonestScoringTests(unittest.TestCase):
