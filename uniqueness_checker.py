@@ -997,7 +997,8 @@ def run_uniqueness_check(
                         blocked_flag["hit"] = True
                         return idx, exact_hits, True
                     _record_probe(name, status2, ms2)
-                    kw_hits = _parse_seznam_results(body2)                except Exception as exc:
+                    kw_hits = _parse_seznam_results(body2)
+                except Exception as exc:
                     _record_probe(name, None, int((time.monotonic() - t1) * 1000), type(exc).__name__)
             return idx, exact_hits + kw_hits, False
 
