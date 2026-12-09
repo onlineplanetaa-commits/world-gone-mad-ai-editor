@@ -177,9 +177,13 @@ def _fetch_msn_article_text(url, max_chars=12000):
         return "", f"MSN fetch failed: {type(exc).__name__}"
 
 
-def fetch_article_text(url, max_chars=12000):
-    """Fetch public article HTML safely and extract readable paragraph text."""
-    if is_user_excluded_site(url):
+def fetch_article_text(url, max_chars=12000, allow_excluded=False):
+    """Fetch public article HTML safely and extract readable paragraph text.
+
+    Aggregation exclusions must not suppress the uniqueness check: the user's
+    own previously published articles are valid comparison candidates.
+    """
+    if not allow_excluded and is_user_excluded_site(url):
         return "", "Source domain is excluded from research."
     msn_text, msn_err = _fetch_msn_article_text(url, max_chars=max_chars)
     if msn_text:
@@ -196,7 +200,7 @@ def fetch_article_text(url, max_chars=12000):
         "Sec-Fetch-Site": "none",
     }
     for _ in range(6):
-        if is_user_excluded_site(current_url):
+        if not allow_excluded and is_user_excluded_site(current_url):
             return "", "Source domain is excluded from research."
         parsed = urlparse(current_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -1057,7 +1061,7 @@ def _text_similarity(left, right):
 def check_text_uniqueness(article_text):
     return run_uniqueness_check(
         article_text,
-        lambda url: fetch_article_text(url, max_chars=30000),
+        lambda url: fetch_article_text(url, max_chars=30000, allow_excluded=True),
     )
 
 
