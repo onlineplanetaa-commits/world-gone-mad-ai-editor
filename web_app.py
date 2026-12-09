@@ -33,6 +33,14 @@ from sources_catalog import (
     is_user_excluded_site,
     normalize_domain,
 )
+from uniqueness_checker import (
+    BROWSER_UA as _UNIQUENESS_BROWSER_UA,
+    clean_inline_text as _clean,
+    is_bot_wall_page as _is_bot_wall_page,
+    run_uniqueness_check,
+    select_uniqueness_fragments,
+    text_similarity,
+)
 
 app = Flask(__name__)
 JOB_MANAGER = SearchJobManager(
@@ -112,10 +120,28 @@ def headline_for_search(title, publisher=""):
             cleaned = cleaned[:-len(suffix)].strip()
     return cleaned.strip(' "“”')
 
-def fetch_article_text(url):
+def _extract_jsonld_article_bodies(value):
+    found = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if str(k).lower() == "articlebody" and isinstance(v, str):
+                found.append(_clean(v, limit=30000))
+            else:
+                found.extend(_extract_jsonld_article_bodies(v))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(_extract_jsonld_article_bodies(item))
+    return found
+
+
+def fetch_article_text(url, max_chars=12000):
     """Fetch public article HTML safely and extract readable paragraph text."""
     current_url = url
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; WorldGoneMadResearch/1.0)", "Accept": "text/html"}
+    headers = {
+        "User-Agent": _UNIQUENESS_BROWSER_UA,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
     for _ in range(6):
         if is_user_excluded_site(current_url):
             return "", "Source domain is excluded from research."
@@ -127,9 +153,10 @@ def fetch_article_text(url):
             if not addresses:
                 return "", "The article host could not be resolved."
             for address in addresses:
-                if not ipaddress.ip_address(address[4][0]).is_global:
+                ip_str = str(address[4][0]).split("%")[0]
+                if not ipaddress.ip_address(ip_str).is_global:
                     return "", "The article host resolved to a non-public address; request blocked."
-            response = requests.get(current_url, headers=headers, timeout=(3, 4), allow_redirects=False, stream=True)
+            response = requests.get(current_url, headers=headers, timeout=(4, 7), allow_redirects=False, stream=True)
             if response.is_redirect or response.is_permanent_redirect:
                 location = response.headers.get("Location", "")
                 response.close()
@@ -137,6 +164,9 @@ def fetch_article_text(url):
                     return "", "The publisher returned an invalid redirect."
                 current_url = urljoin(current_url, location)
                 continue
+            if response.status_code == 202:
+                response.close()
+                return "", "HTTP 202 bot challenge / interstitial page."
             response.raise_for_status()
             content_type = response.headers.get("Content-Type", "").lower()
             if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
@@ -149,16 +179,37 @@ def fetch_article_text(url):
                     break
                 chunks.append(chunk)
             response.close()
-            soup = BeautifulSoup(b"".join(chunks), "html.parser")
+            raw_bytes = b"".join(chunks)
+            soup = BeautifulSoup(raw_bytes, "html.parser")
+            if soup is None:
+                return "", "HTML parser returned empty document."
+            jsonld_body = ""
+            for script in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
+                raw_json = script.string or script.get_text() or ""
+                if not raw_json.strip():
+                    continue
+                try:
+                    bodies = _extract_jsonld_article_bodies(json.loads(raw_json))
+                    best = max(bodies, key=len, default="")
+                    if len(best) > len(jsonld_body):
+                        jsonld_body = best
+                except Exception:
+                    continue
             for node in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript", "svg"]):
                 node.decompose()
             candidates = soup.find_all(["article", "main"])
             root = max(candidates, key=lambda node: len(node.get_text(" ", strip=True)), default=soup.body or soup)
             paragraphs = [p.get_text(" ", strip=True) for p in root.find_all("p")]
             extracted = "\n\n".join(p for p in paragraphs if len(p) > 45)
+            if len(extracted) < 250 and len(jsonld_body) >= 250:
+                extracted = jsonld_body
             if len(extracted) < 250:
                 extracted = root.get_text("\n", strip=True)
-            extracted = extracted[:12000]
+            if len(jsonld_body) > len(extracted) + 200:
+                extracted = jsonld_body
+            extracted = extracted[:max_chars]
+            if _is_bot_wall_page(extracted):
+                return "", "Blocked by bot verification or Cloudflare challenge."
             if len(extracted) < 250:
                 return "", "Not enough readable article text. The page may be blocked, script-rendered or paywalled."
             return extracted, ""
@@ -861,219 +912,87 @@ UNIQUENESS_PAGE = r"""
 header{background:#18191d;border-bottom:2px solid #444;padding:20px max(18px,calc((100% - 1050px)/2))}
 main{max-width:1050px;margin:26px auto;padding:0 18px}.brand{font-size:25px;font-weight:bold}.brand span{color:#ef454b}.sub,.muted{color:#aaa}.topnav{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}.topnav a{padding:7px 12px;border:1px solid #454750;border-radius:6px;color:#fff;text-decoration:none}
 .panel,.result{background:#1b1d22;border:1px solid #34363d;border-radius:9px;padding:20px;margin:18px 0}
-h2{margin:0 0 12px;font-size:21px}textarea{width:100%;min-height:280px;padding:13px;border:1px solid #555963;border-radius:6px;background:#111318;color:#fff;font:15px/1.55 Arial;resize:vertical}
+h2{margin:0 0 12px;font-size:21px}h3{margin:18px 0 10px;font-size:17px}textarea{width:100%;min-height:280px;padding:13px;border:1px solid #555963;border-radius:6px;background:#111318;color:#fff;font:15px/1.55 Arial;resize:vertical}
 button{background:#d52b32;color:#fff;border:0;border-radius:6px;padding:12px 18px;font-weight:bold;font-size:15px;cursor:pointer;margin-top:12px}button:disabled{opacity:.6}
-.notice{padding:12px;background:#292b31;border-radius:6px;margin:12px 0}.muted{font-size:13px}.score{font-size:38px;font-weight:bold}.bar{height:12px;background:#34363d;border-radius:10px;overflow:hidden;margin:8px 0 16px}.fill{height:100%;background:#389d69}.match{border-left:4px solid #d5a33c;padding:12px;background:#15161a;margin:12px 0;border-radius:4px}.match a{color:#ff858a}.tag{color:#d8b76a;font-size:13px}.stats{display:flex;gap:24px;flex-wrap:wrap}.stats strong{font-size:20px}footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:13px}
+.notice{padding:12px;background:#292b31;border-radius:6px;margin:12px 0}.muted{font-size:13px}.score{font-size:38px;font-weight:bold}.bar{height:12px;background:#34363d;border-radius:10px;overflow:hidden;margin:8px 0 16px}.fill{height:100%;background:#389d69}
+.match{border-left:4px solid #d5a33c;padding:14px;background:#15161a;margin:12px 0;border-radius:4px}.match a{color:#ff858a}.tag{color:#d8b76a;font-size:13px;font-weight:bold;margin-bottom:4px}
+.excerpt{margin:8px 0;padding:10px 12px;background:#111318;border-left:3px solid #555963;border-radius:4px;color:#dedee4;font-size:14px}
+.stats{display:flex;gap:24px;flex-wrap:wrap;margin:10px 0}.stats strong{font-size:20px}
+table.diag{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}table.diag th,table.diag td{text-align:left;padding:8px 10px;border-bottom:1px solid #2d2f36}table.diag th{color:#b5b6bd;font-weight:bold}
+.st-ok{color:#5ad48f;font-weight:bold}.st-blocked{color:#ff7b7b;font-weight:bold}.st-empty{color:#c9b26d}.st-error{color:#ffa463}
+footer{max-width:1050px;margin:25px auto;padding:15px 18px;color:#999;font-size:13px}
 </style></head><body>
 <header><div class="brand">WORLD <span>GONE</span> MAD</div><div class="sub">Проверка текста на совпадения в открытом интернете</div>
 <nav class="topnav"><a href="/">Поиск</a><a href="/sites">Сайты</a><a href="/uniqueness">Уникальность текста</a></nav></header>
 <main>
-<div class="notice">Бесплатная ориентировочная проверка. Сервис ищет совпадения через открытый поисковый индекс и сравнивает доступные страницы. Он не имеет доступа к закрытым антиплагиатным базам.</div>
+<div class="notice">Бесплатная ориентировочная проверка. Сервис ищет совпадения через несколько независимых каналов (веб-поиск, новости, энциклопедия), скачивает реальные страницы и сравнивает их по нормализованным 5-словным шинглам. Доступа к закрытым базам антиплагиата нет.</div>
 <section class="panel"><h2>Вставь текст статьи</h2>
 <form method="post" action="/uniqueness" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Проверяем текст…';">
-<textarea name="article_text" required minlength="250" maxlength="30000" placeholder="Вставь сюда полный текст статьи (от 250 до 30 000 символов)…">{{ article_text|default('') }}</textarea>
-<p class="muted">Рекомендуется вставлять текст без меню сайта, рекламы и служебных блоков. Проверка занимает некоторое время.</p>
+<textarea name="article_text" required minlength="250" maxlength="30000" placeholder="Вставь сюда полный текст статьи на английском (от 250 до 30 000 символов)…">{{ article_text|default('') }}</textarea>
+<p class="muted">Рекомендуется вставлять текст без меню сайта, рекламы и служебных блоков. Проверка занимает несколько секунд.</p>
 <button type="submit">Проверить уникальность</button></form></section>
 {% if error %}<div class="notice">{{error}}</div>{% endif %}
 {% if result %}
 <section class="panel"><h2>Результат проверки</h2>
 {% if result.uniqueness is not none %}<div class="score">{{result.uniqueness}}%</div><strong>Ориентировочная уникальность</strong><div class="bar"><div class="fill" style="width:{{result.uniqueness}}%"></div></div>{% else %}<div class="score">—</div><strong>Процент не удалось рассчитать</strong>{% endif %}
-<div class="stats"><div><strong>{{result.checked_sources}}</strong><br><span class="muted">Страниц проверено</span></div><div><strong>{{result.matches|length}}</strong><br><span class="muted">Похожих страниц</span></div><div><strong>{{result.queries}}</strong><br><span class="muted">Поисковых фрагментов</span></div></div>
+<div class="stats">
+<div><strong>{{result.checked_sources}}</strong><br><span class="muted">Страниц проверено</span></div>
+<div><strong>{{result.failed_sources|default(0)}}</strong><br><span class="muted">Не удалось открыть</span></div>
+<div><strong>{{result.total_urls_found|default(0)}}</strong><br><span class="muted">URL найдено</span></div>
+<div><strong>{{result.matches|length}}</strong><br><span class="muted">Похожих страниц</span></div>
+<div><strong>{{result.queries}}</strong><br><span class="muted">Поисковых фрагментов</span></div>
+<div><strong>{{result.elapsed_seconds|default(0)}} сек</strong><br><span class="muted">Время проверки</span></div>
+</div>
 <p class="muted">{{result.note}}</p>
 {% if result.matches %}<h3>Найденные похожие страницы</h3>
-{% for m in result.matches %}<div class="match"><div class="tag">Сходство текста: {{m.similarity}}%</div><strong>{{m.title}}</strong><p class="muted">{{m.domain}}</p>{% if m.excerpt %}<p>{{m.excerpt}}</p>{% endif %}<a href="{{m.link}}" target="_blank" rel="noopener noreferrer">Открыть источник</a></div>{% endfor %}
-{% else %}<div class="notice">По проверенным поисковым фрагментам похожие страницы не обнаружены. Это не гарантирует абсолютную уникальность.</div>{% endif %}
+{% for m in result.matches %}<div class="match"><div class="tag">Сходство текста: {{m.similarity}}% · совпало шинглов: {{m.matched_shingles_count|default(0)}}</div><strong>{{m.title}}</strong><p class="muted">{{m.domain}}{% if m.providers %} · найдено через: {{m.providers|join(', ')}}{% endif %}</p>{% if m.excerpt %}<div class="excerpt"><span class="muted">Совпадающий фрагмент:</span><br>{{m.excerpt}}</div>{% endif %}<a href="{{m.link}}" target="_blank" rel="noopener noreferrer">Открыть источник ({{m.link|truncate(70, True)}})</a></div>{% endfor %}
+{% elif result.checked_sources > 0 %}<div class="notice">По {{result.checked_sources}} проверенным страницам значимых текстовых совпадений не обнаружено. Это не гарантирует абсолютную уникальность во всех закрытых базах.</div>{% endif %}
+{% if result.diagnostics %}
+<h3>Диагностика поисковых источников</h3>
+<div style="overflow-x:auto">
+<table class="diag">
+<thead><tr><th>Источник</th><th>Статус</th><th>HTTP</th><th>Запросов</th><th>URL</th><th>Загружено / Ошибок</th><th>Средн. время</th><th>Причина / деталь</th></tr></thead>
+<tbody>
+{% for d in result.diagnostics %}
+<tr>
+<td><strong>{{d.provider}}</strong></td>
+<td class="st-{{d.status}}">{{d.status_label}}</td>
+<td>{{d.http_codes}}</td>
+<td>{{d.queries_sent}}</td>
+<td>{{d.urls_found}}</td>
+<td>{{d.pages_fetched}} / {{d.pages_failed}}</td>
+<td>{{d.avg_ms}} мс</td>
+<td class="muted">{{d.reason}}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+{% if result.fetch_failures %}
+<p class="muted" style="margin-top:12px">Причины недоступности отдельных страниц: {{result.fetch_failures|join('; ')}}</p>
+{% endif %}
 </section>{% endif %}
 </main><footer>World Gone Mad AI Editor · Результат носит справочный характер и не является официальным заключением антиплагиата.</footer>
 </body></html>
 """
 
 
-def _uniqueness_fragments(text, max_queries=8):
-    """Select distinctive, reasonably long sentences for exact-phrase web searches."""
-    cleaned = re.sub(r"\s+", " ", text).strip()
-    sentences = re.split(r"(?<=[.!?])\s+", cleaned)
-    candidates = []
-    for sentence in sentences:
-        sentence = sentence.strip(" \t\r\n\"'“”")
-        words = re.findall(r"[A-Za-zА-Яа-яЁё0-9'-]+", sentence)
-        if len(words) < 9 or len(sentence) < 65:
-            continue
-        # Avoid very generic opening/closing sentences and keep query size bounded.
-        candidates.append(sentence[:190])
-    if not candidates:
-        words = cleaned.split()
-        candidates = [" ".join(words[i:i+18]) for i in range(0, max(1, len(words)-17), 18)]
-    # Spread queries across the article instead of checking only its opening.
-    if len(candidates) <= max_queries:
-        return candidates
-    indexes = [round(i * (len(candidates)-1) / (max_queries-1)) for i in range(max_queries)]
-    return [candidates[i] for i in indexes]
+def _uniqueness_fragments(text, max_queries=12):
+    """Select 8-12 distinctive sentences/chunks spread across the article."""
+    return select_uniqueness_fragments(text, min_queries=8, max_queries=max_queries)
 
 
 def _text_similarity(left, right):
-    """Conservative word-shingle overlap; ignores punctuation and common short words."""
-    def shingles(value):
-        tokens = re.findall(r"[a-z0-9]{3,}", (value or "").lower())
-        stop = {"the","and","for","that","with","this","from","have","were","was","are","has","had","but","not","you","his","her","their","they","into","its","also","than","then","when","where","what","who","which","will","would","could","about","after","before"}
-        tokens = [t for t in tokens if t not in stop]
-        return {" ".join(tokens[i:i+5]) for i in range(max(0, len(tokens)-4))}
-    a, b = shingles(left), shingles(right)
-    if not a or not b:
-        return 0
-    return round(100 * len(a & b) / max(1, len(a)))
+    """Conservative normalized 5-word shingle overlap."""
+    return text_similarity(left, right)
 
 
 def check_text_uniqueness(article_text):
-    fragments = _uniqueness_fragments(article_text)
-    def search_fragment(fragment):
-        query = '"' + fragment.replace('"', ' ') + '"'
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
-        records, seen_links = [], set()
-
-        # Use several public search frontends. Some return bot-check pages instead of results.
-        search_targets = [
-            ("google", "https://www.google.com/search?gbv=1&num=10&q=" + quote_plus(query)),
-            ("yahoo", "https://search.yahoo.com/search?p=" + quote_plus(query)),
-            ("duckduckgo", "https://html.duckduckgo.com/html/?q=" + quote_plus(query)),
-            ("bing", "https://www.bing.com/search?q=" + quote_plus(query)),
-            ("mojeek", "https://www.mojeek.com/search?q=" + quote_plus(query)),
-        ]
-        for provider, search_url in search_targets:
-            try:
-                response = requests.get(search_url, headers=headers, timeout=(5, 10))
-                response.raise_for_status()
-                soup = BeautifulSoup(response.text, "html.parser")
-                parsed_results = []
-
-                if provider == "duckduckgo":
-                    nodes = soup.select(".result")
-                    for node in nodes:
-                        anchor = node.select_one(".result__a")
-                        snippet_node = node.select_one(".result__snippet")
-                        if anchor:
-                            parsed_results.append((anchor, snippet_node))
-                elif provider == "bing":
-                    for node in soup.select("li.b_algo"):
-                        anchor = node.select_one("h2 a")
-                        if anchor:
-                            parsed_results.append((anchor, node.select_one("p")))
-                elif provider == "yahoo":
-                    for node in soup.select("div.dd.algo, div.algo"):
-                        anchor = node.select_one("h3 a, a")
-                        if anchor:
-                            parsed_results.append((anchor, node.select_one("p")))
-                elif provider == "mojeek":
-                    for node in soup.select(".results-standard, .result"):
-                        anchor = node.select_one("a.title, h2 a, h3 a")
-                        if anchor:
-                            parsed_results.append((anchor, node.select_one("p")))
-                else:
-                    # Google's result markup changes frequently; collect titled result links.
-                    for anchor in soup.select("a:has(h3)"):
-                        parsed_results.append((anchor, anchor.parent))
-
-                for anchor, snippet_node in parsed_results:
-                    link = str(anchor.get("href") or "").strip()
-                    title_node = anchor.select_one("h3") or anchor
-                    title = _clean(title_node.get_text(" ", strip=True), 300)
-                    summary = _clean(snippet_node.get_text(" ", strip=True) if snippet_node else "", 700)
-                    if "uddg=" in link:
-                        from urllib.parse import parse_qs
-                        link = parse_qs(urlparse(link).query).get("uddg", [link])[0]
-                    host = (urlparse(link).hostname or "").lower()
-                    if (link.startswith(("http://", "https://")) and host and title
-                            and not is_user_excluded_site(link) and host not in seen_links):
-                        seen_links.add(host)
-                        records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
-                print(f"[uniqueness] {provider}: HTTP {response.status_code}, parsed={len(parsed_results)}, accepted={len(records)}", flush=True)
-                if records:
-                    return records[:5]
-            except Exception as exc:
-                print(f"[uniqueness] {provider} failed: {type(exc).__name__}: {exc}", flush=True)
-                continue
-
-        # RSS fallbacks: HTML search pages frequently change markup or block server requests.
-        # Google News RSS is tried first, then Bing RSS; snippets alone are never counted as checked pages.
-        rss_targets = [
-            "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=en-US&gl=US&ceid=US:en",
-            "https://www.bing.com/search?format=rss&q=" + quote_plus(query),
-        ]
-        for rss_url in rss_targets:
-            try:
-                response = requests.get(rss_url, headers=headers, timeout=(5, 12))
-                response.raise_for_status()
-                parsed = feedparser.parse(response.content)
-                for entry in (parsed.entries or [])[:8]:
-                    link = str(entry.get("link") or "").strip()
-                    title = _clean(entry.get("title") or "", 300)
-                    summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
-                    host = (urlparse(link).hostname or "").lower()
-                    # Do not deduplicate by hostname: several relevant articles may share one publisher.
-                    key = link.split("#", 1)[0].rstrip("/")
-                    if (link.startswith(("http://", "https://")) and host and title
-                            and not is_user_excluded_site(link) and key not in seen_links):
-                        seen_links.add(key)
-                        records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
-                print(f"[uniqueness] RSS {urlparse(rss_url).hostname}: entries={len(parsed.entries or [])}, accepted={len(records)}", flush=True)
-                if records:
-                    return records[:5]
-            except Exception as exc:
-                print(f"[uniqueness] RSS {urlparse(rss_url).hostname} failed: {type(exc).__name__}: {exc}", flush=True)
-                continue
-        print(f"[uniqueness] no search links extracted for query: {query[:120]}", flush=True)
-        return records[:5]
-
-    candidates, seen = [], set()
-    # Run the independent phrase searches concurrently to avoid long sequential waits.
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = [executor.submit(search_fragment, fragment) for fragment in fragments]
-        for future in as_completed(futures):
-            for item in future.result():
-                key = item["link"].split("#",1)[0].rstrip("/")
-                if key not in seen:
-                    seen.add(key)
-                    candidates.append(item)
-
-    def compare_page(item):
-        page_text, fetch_error = fetch_article_text(item["link"])
-        compare_text = page_text or item["excerpt"]
-        item["similarity"] = _text_similarity(article_text, compare_text)
-        item["page_checked"] = bool(page_text)
-        item["fetch_error"] = fetch_error or ""
-        return item
-
-    checked_items = []
-    # Limit page retrieval to keep the free checker responsive and respectful.
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        futures = [executor.submit(compare_page, item) for item in candidates[:18]]
-        for future in as_completed(futures):
-            try:
-                checked_items.append(future.result())
-            except Exception:
-                continue
-
-    checked_items.sort(key=lambda item:item["similarity"], reverse=True)
-    # Only full article pages count as checked sources or as similarity evidence.
-    full_pages = [item for item in checked_items if item["page_checked"]]
-    matches = [item for item in full_pages if item["similarity"] >= 3][:15]
-    measured = [item["similarity"] for item in full_pages]
-    if measured:
-        uniqueness = max(0, min(100, 100-max(measured)))
-        note = "Оценка рассчитана по максимальному сходству с полностью загруженными текстами найденных страниц. Поисковые фрагменты не влияют на процент. Это ориентировочная проверка, а не официальный антиплагиат."
-    else:
-        uniqueness = None
-        if checked_items:
-            failures = {}
-            for item in checked_items:
-                reason = (item.get("fetch_error") or "Не удалось извлечь текст страницы").strip()
-                failures[reason] = failures.get(reason, 0) + 1
-            top_reasons = sorted(failures.items(), key=lambda pair: pair[1], reverse=True)[:3]
-            reason_text = "; ".join(f"{count} стр.: {reason}" for reason, count in top_reasons)
-            note = f"Поиск нашёл {len(checked_items)} ссылок, но полный текст не удалось загрузить. Процент не рассчитан; поисковые фрагменты не считаются проверкой. Причины: {reason_text}."
-        else:
-            note = "Поисковые системы не вернули доступных ссылок. Процент не рассчитан; попробуйте позже."
-    return {"uniqueness":uniqueness,"checked_sources":len(full_pages),"matches":matches,"queries":len(fragments),"note":note}
+    return run_uniqueness_check(
+        article_text,
+        lambda url: fetch_article_text(url, max_chars=30000),
+    )
 
 
 @app.get("/uniqueness")
