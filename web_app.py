@@ -991,22 +991,32 @@ def check_text_uniqueness(article_text):
             except Exception:
                 continue
 
-        # RSS is a final fallback only; it is not treated as a successful result unless entries exist.
-        try:
-            rss_url = "https://www.bing.com/search?format=rss&q=" + quote_plus(query)
-            response = requests.get(rss_url, headers=headers, timeout=(5, 10))
-            response.raise_for_status()
-            parsed = feedparser.parse(response.content)
-            for entry in (parsed.entries or [])[:5]:
-                link = str(entry.get("link") or "").strip()
-                title = _clean(entry.get("title") or "", 300)
-                summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
-                host = (urlparse(link).hostname or "").lower()
-                if link.startswith(("http://", "https://")) and host and title and not is_user_excluded_site(link) and host not in seen_links:
-                    seen_links.add(host)
-                    records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
-        except Exception:
-            pass
+        # RSS fallbacks: HTML search pages frequently change markup or block server requests.
+        # Google News RSS is tried first, then Bing RSS; snippets alone are never counted as checked pages.
+        rss_targets = [
+            "https://news.google.com/rss/search?q=" + quote_plus(query) + "&hl=en-US&gl=US&ceid=US:en",
+            "https://www.bing.com/search?format=rss&q=" + quote_plus(query),
+        ]
+        for rss_url in rss_targets:
+            try:
+                response = requests.get(rss_url, headers=headers, timeout=(5, 12))
+                response.raise_for_status()
+                parsed = feedparser.parse(response.content)
+                for entry in (parsed.entries or [])[:8]:
+                    link = str(entry.get("link") or "").strip()
+                    title = _clean(entry.get("title") or "", 300)
+                    summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
+                    host = (urlparse(link).hostname or "").lower()
+                    # Do not deduplicate by hostname: several relevant articles may share one publisher.
+                    key = link.split("#", 1)[0].rstrip("/")
+                    if (link.startswith(("http://", "https://")) and host and title
+                            and not is_user_excluded_site(link) and key not in seen_links):
+                        seen_links.add(key)
+                        records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
+                if records:
+                    return records[:5]
+            except Exception:
+                continue
         return records[:5]
 
     candidates, seen = [], set()
