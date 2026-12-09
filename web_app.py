@@ -1036,10 +1036,11 @@ def check_text_uniqueness(article_text):
                     candidates.append(item)
 
     def compare_page(item):
-        page_text, _ = fetch_article_text(item["link"])
+        page_text, fetch_error = fetch_article_text(item["link"])
         compare_text = page_text or item["excerpt"]
         item["similarity"] = _text_similarity(article_text, compare_text)
         item["page_checked"] = bool(page_text)
+        item["fetch_error"] = fetch_error or ""
         return item
 
     checked_items = []
@@ -1063,9 +1064,15 @@ def check_text_uniqueness(article_text):
     else:
         uniqueness = None
         if checked_items:
-            note = "Поиск нашёл страницы, но не удалось загрузить их полный текст. Процент не рассчитан; поисковые фрагменты не считаются проверкой."
+            failures = {}
+            for item in checked_items:
+                reason = (item.get("fetch_error") or "Не удалось извлечь текст страницы").strip()
+                failures[reason] = failures.get(reason, 0) + 1
+            top_reasons = sorted(failures.items(), key=lambda pair: pair[1], reverse=True)[:3]
+            reason_text = "; ".join(f"{count} стр.: {reason}" for reason, count in top_reasons)
+            note = f"Поиск нашёл {len(checked_items)} ссылок, но полный текст не удалось загрузить. Процент не рассчитан; поисковые фрагменты не считаются проверкой. Причины: {reason_text}."
         else:
-            note = "Поисковая система не вернула доступных результатов. Процент не рассчитан; попробуйте позже."
+            note = "Поисковые системы не вернули доступных ссылок. Процент не рассчитан; попробуйте позже."
     return {"uniqueness":uniqueness,"checked_sources":len(full_pages),"matches":matches,"queries":len(fragments),"note":note}
 
 
