@@ -986,9 +986,11 @@ def check_text_uniqueness(article_text):
                             and not is_user_excluded_site(link) and host not in seen_links):
                         seen_links.add(host)
                         records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
+                print(f"[uniqueness] {provider}: HTTP {response.status_code}, parsed={len(parsed_results)}, accepted={len(records)}", flush=True)
                 if records:
                     return records[:5]
-            except Exception:
+            except Exception as exc:
+                print(f"[uniqueness] {provider} failed: {type(exc).__name__}: {exc}", flush=True)
                 continue
 
         # RSS fallbacks: HTML search pages frequently change markup or block server requests.
@@ -1013,10 +1015,13 @@ def check_text_uniqueness(article_text):
                             and not is_user_excluded_site(link) and key not in seen_links):
                         seen_links.add(key)
                         records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
+                print(f"[uniqueness] RSS {urlparse(rss_url).hostname}: entries={len(parsed.entries or [])}, accepted={len(records)}", flush=True)
                 if records:
                     return records[:5]
-            except Exception:
+            except Exception as exc:
+                print(f"[uniqueness] RSS {urlparse(rss_url).hostname} failed: {type(exc).__name__}: {exc}", flush=True)
                 continue
+        print(f"[uniqueness] no search links extracted for query: {query[:120]}", flush=True)
         return records[:5]
 
     candidates, seen = [], set()
