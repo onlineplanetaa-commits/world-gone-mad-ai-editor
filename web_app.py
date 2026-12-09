@@ -931,54 +931,70 @@ def check_text_uniqueness(article_text):
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
         records, seen_links = [], set()
 
-        # Try DuckDuckGo's public HTML results first; Bing RSS is an unreliable endpoint.
-        search_urls = [
-            "https://html.duckduckgo.com/html/?q=" + quote_plus(query),
-            "https://www.bing.com/search?q=" + quote_plus(query),
+        # Use several public search frontends. Some return bot-check pages instead of results.
+        search_targets = [
+            ("google", "https://www.google.com/search?gbv=1&num=10&q=" + quote_plus(query)),
+            ("yahoo", "https://search.yahoo.com/search?p=" + quote_plus(query)),
+            ("duckduckgo", "https://html.duckduckgo.com/html/?q=" + quote_plus(query)),
+            ("bing", "https://www.bing.com/search?q=" + quote_plus(query)),
+            ("mojeek", "https://www.mojeek.com/search?q=" + quote_plus(query)),
         ]
-        for search_url in search_urls:
+        for provider, search_url in search_targets:
             try:
-                response = requests.get(search_url, headers=headers, timeout=(5, 9))
+                response = requests.get(search_url, headers=headers, timeout=(5, 10))
                 response.raise_for_status()
                 soup = BeautifulSoup(response.text, "html.parser")
-                if "duckduckgo.com" in urlparse(search_url).netloc:
-                    for node in soup.select(".result"):
+                parsed_results = []
+
+                if provider == "duckduckgo":
+                    nodes = soup.select(".result")
+                    for node in nodes:
                         anchor = node.select_one(".result__a")
                         snippet_node = node.select_one(".result__snippet")
-                        if not anchor:
-                            continue
-                        link = str(anchor.get("href") or "").strip()
-                        title = _clean(anchor.get_text(" ", strip=True), 300)
-                        summary = _clean(snippet_node.get_text(" ", strip=True) if snippet_node else "", 700)
-                        if "uddg=" in link:
-                            from urllib.parse import parse_qs
-                            link = parse_qs(urlparse(link).query).get("uddg", [link])[0]
-                        host = (urlparse(link).hostname or "").lower()
-                        if link.startswith(("http://", "https://")) and host and not is_user_excluded_site(link) and host not in seen_links and title:
-                            seen_links.add(host)
-                            records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
-                else:
+                        if anchor:
+                            parsed_results.append((anchor, snippet_node))
+                elif provider == "bing":
                     for node in soup.select("li.b_algo"):
                         anchor = node.select_one("h2 a")
-                        snippet_node = node.select_one("p")
-                        if not anchor:
-                            continue
-                        link = str(anchor.get("href") or "").strip()
-                        title = _clean(anchor.get_text(" ", strip=True), 300)
-                        summary = _clean(snippet_node.get_text(" ", strip=True) if snippet_node else "", 700)
-                        host = (urlparse(link).hostname or "").lower()
-                        if link.startswith(("http://", "https://")) and host and not is_user_excluded_site(link) and host not in seen_links and title:
-                            seen_links.add(host)
-                            records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
+                        if anchor:
+                            parsed_results.append((anchor, node.select_one("p")))
+                elif provider == "yahoo":
+                    for node in soup.select("div.dd.algo, div.algo"):
+                        anchor = node.select_one("h3 a, a")
+                        if anchor:
+                            parsed_results.append((anchor, node.select_one("p")))
+                elif provider == "mojeek":
+                    for node in soup.select(".results-standard, .result"):
+                        anchor = node.select_one("a.title, h2 a, h3 a")
+                        if anchor:
+                            parsed_results.append((anchor, node.select_one("p")))
+                else:
+                    # Google's result markup changes frequently; collect titled result links.
+                    for anchor in soup.select("a:has(h3)"):
+                        parsed_results.append((anchor, anchor.parent))
+
+                for anchor, snippet_node in parsed_results:
+                    link = str(anchor.get("href") or "").strip()
+                    title_node = anchor.select_one("h3") or anchor
+                    title = _clean(title_node.get_text(" ", strip=True), 300)
+                    summary = _clean(snippet_node.get_text(" ", strip=True) if snippet_node else "", 700)
+                    if "uddg=" in link:
+                        from urllib.parse import parse_qs
+                        link = parse_qs(urlparse(link).query).get("uddg", [link])[0]
+                    host = (urlparse(link).hostname or "").lower()
+                    if (link.startswith(("http://", "https://")) and host and title
+                            and not is_user_excluded_site(link) and host not in seen_links):
+                        seen_links.add(host)
+                        records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
                 if records:
                     return records[:5]
             except Exception:
                 continue
 
-        # Last fallback: Bing RSS, retained for environments where HTML search is blocked.
+        # RSS is a final fallback only; it is not treated as a successful result unless entries exist.
         try:
             rss_url = "https://www.bing.com/search?format=rss&q=" + quote_plus(query)
-            response = requests.get(rss_url, headers=headers, timeout=(5, 9))
+            response = requests.get(rss_url, headers=headers, timeout=(5, 10))
             response.raise_for_status()
             parsed = feedparser.parse(response.content)
             for entry in (parsed.entries or [])[:5]:
@@ -986,7 +1002,8 @@ def check_text_uniqueness(article_text):
                 title = _clean(entry.get("title") or "", 300)
                 summary = _clean(entry.get("summary") or entry.get("description") or "", 700)
                 host = (urlparse(link).hostname or "").lower()
-                if link.startswith(("http://", "https://")) and host and title and not is_user_excluded_site(link):
+                if link.startswith(("http://", "https://")) and host and title and not is_user_excluded_site(link) and host not in seen_links:
+                    seen_links.add(host)
                     records.append({"title": title, "link": link, "domain": host, "excerpt": summary[:360]})
         except Exception:
             pass
