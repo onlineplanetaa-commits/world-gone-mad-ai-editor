@@ -20,7 +20,7 @@ SITE_GROUPS = [
         {"id":"ufo-sighting-report","name":"UFO Sighting Report","domain":"ufosighting.report","home":"https://ufosighting.report/","description":"Архив наблюдений и новые сообщения","kind":"rss","url":"https://ufosighting.report/feed.xml"},
         {"id":"ufoindex","name":"UFOIndex","domain":"ufoindex.com","home":"https://www.ufoindex.com","description":"Каталог наблюдений НЛО","kind":"html","url":"https://www.ufoindex.com"},
         {"id":"ufo-sightings-daily","name":"UFO Sightings Daily","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"Сообщения, фотографии и видео об НЛО","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
-        {"id":"tiktok-nightskyfiles1","name":"TikTok — @nightskyfiles1","domain":"tiktok.com","home":"https://www.tiktok.com/@nightskyfiles1","description":"Новые видео и публикации профиля о наблюдениях в небе и UAP","kind":"rss","url":"https://rsshub.app/tiktok/user/@nightskyfiles1"},
+        {"id":"tiktok-nightskyfiles1","name":"TikTok — @nightskyfiles1","domain":"tiktok.com","home":"https://www.tiktok.com/@nightskyfiles1","description":"Новые видео и публикации профиля о наблюдениях в небе и UAP","kind":"rss","url":"https://openrss.org/feed/www.tiktok.com/@nightskyfiles1","fallback_urls":["https://rsshub.yfi.moe/tiktok/user/@nightskyfiles1","https://rsshub.cups.moe/tiktok/user/@nightskyfiles1","https://rsshub.app/tiktok/user/@nightskyfiles1"]},
     ]},
     {"title": "Паранормальное и необъяснимое", "sites": [
         {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Паранормальные явления, тайны и странные события","kind":"rss","url":"https://www.unexplained-mysteries.com/news/umnews.xml"},
@@ -51,21 +51,34 @@ def _clean(value, limit=500):
     return re.sub(r"\s+", " ", html.unescape(value)).strip()[:limit]
 
 def _fetch(site):
+    if site["kind"] == "rss":
+        urls = [site["url"], *site.get("fallback_urls", [])]
+        errors = []
+        for feed_url in urls:
+            try:
+                response = requests.get(feed_url, headers=_HEADERS, timeout=(5, 15))
+                response.raise_for_status()
+                parsed = feedparser.parse(response.content[:2500000])
+                items = []
+                for entry in parsed.entries[:60]:
+                    title = _clean(entry.get("title"), 300)
+                    link = str(entry.get("link") or "").strip()
+                    if not title or not link or urlparse(link).scheme not in ("http","https"):
+                        continue
+                    stamp = entry.get("published") or entry.get("updated") or ""
+                    summary = _clean(entry.get("summary") or entry.get("description"), 420)
+                    items.append({"title":title,"link":link,"published":stamp,"summary":summary})
+                if items:
+                    return items
+                errors.append(f"{feed_url}: feed returned no readable entries")
+            except requests.RequestException as exc:
+                errors.append(f"{feed_url}: {exc}")
+        if errors:
+            raise RuntimeError("All RSS endpoints failed: " + " | ".join(errors[-4:]))
+        return []
     response = requests.get(site["url"], headers=_HEADERS, timeout=(5, 12))
     response.raise_for_status()
     content = response.content[:2500000]
-    if site["kind"] == "rss":
-        parsed = feedparser.parse(content)
-        items = []
-        for entry in parsed.entries[:60]:
-            title = _clean(entry.get("title"), 300)
-            link = str(entry.get("link") or "").strip()
-            if not title or not link or urlparse(link).scheme not in ("http","https"):
-                continue
-            stamp = entry.get("published") or entry.get("updated") or ""
-            summary = _clean(entry.get("summary") or entry.get("description"), 420)
-            items.append({"title":title,"link":link,"published":stamp,"summary":summary})
-        return items
     soup = BeautifulSoup(content, "html.parser")
     # Rambler technology section uses sci.rambler.ru; story cards link to news.store.rambler.ru.
     if site["id"] == "rambler-tech":
