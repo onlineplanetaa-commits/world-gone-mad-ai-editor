@@ -20,6 +20,7 @@ SITE_GROUPS = [
         {"id":"ufo-sighting-report","name":"UFO Sighting Report","domain":"ufosighting.report","home":"https://ufosighting.report/","description":"Архив наблюдений и новые сообщения","kind":"rss","url":"https://ufosighting.report/feed.xml"},
         {"id":"ufoindex","name":"UFOIndex","domain":"ufoindex.com","home":"https://www.ufoindex.com","description":"Каталог наблюдений НЛО","kind":"html","url":"https://www.ufoindex.com"},
         {"id":"ufo-sightings-daily","name":"UFO Sightings Daily","domain":"ufosightingsdaily.com","home":"https://www.ufosightingsdaily.com/","description":"Сообщения, фотографии и видео об НЛО","kind":"rss","url":"https://www.ufosightingsdaily.com/feeds/posts/default?alt=rss&max-results=100"},
+        {"id":"tiktok-nightskyfiles1","name":"TikTok — @nightskyfiles1","domain":"tiktok.com","home":"https://www.tiktok.com/@nightskyfiles1","description":"Новые видео и публикации профиля о наблюдениях в небе и UAP","kind":"rss","url":"https://rsshub.app/tiktok/user/@nightskyfiles1"},
     ]},
     {"title": "Паранормальное и необъяснимое", "sites": [
         {"id":"unexplained-mysteries","name":"Unexplained Mysteries","domain":"unexplained-mysteries.com","home":"https://www.unexplained-mysteries.com/","description":"Паранормальные явления, тайны и странные события","kind":"rss","url":"https://www.unexplained-mysteries.com/news/umnews.xml"},
